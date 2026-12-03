@@ -80,6 +80,26 @@
     ctx.strokeStyle = p.c; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, r * .3); ctx.lineTo(0, r * 1.1); ctx.stroke();
   }
 
+  // 变爱心：window.fallHearts(毫秒) 让飘着的东西一个个变成爱心，过一会儿再变回来
+  const HEARTC = ['#f06292', '#ec407a', '#f48fb1', '#e57399', '#ff8fab'];
+  let hT0 = -1e9, hEnd = -1e9;
+  window.fallHearts = function (ms) {
+    const now = performance.now();
+    if (now > hEnd) hT0 = now;
+    hEnd = Math.max(hEnd, now + (ms || 6000));
+  };
+  function heartAmt(p, now) {
+    const d = (p.ph / 6.28) * 900;                          // 每个错开一点，像涟漪一样变
+    const a = (now - hT0 - d) / 500, b = (hEnd - now - d * .6) / 700;
+    return Math.max(0, Math.min(1, a, b));
+  }
+  function drawHeart(r, c) {
+    ctx.fillStyle = c; ctx.beginPath();
+    ctx.moveTo(0, r * .35);
+    ctx.bezierCurveTo(-r * 1.1, -r * .35, -r * .45, -r * 1.05, 0, -r * .45);
+    ctx.bezierCurveTo(r * .45, -r * 1.05, r * 1.1, -r * .35, 0, r * .35);
+    ctx.lineTo(0, r * .35); ctx.closePath(); ctx.fill();
+  }
   let t = 0, last = performance.now();
   function frame(now) {
     const k = Math.min(3, (now - last) / 16.7) * speed; last = now; t += 0.016 * k;
@@ -92,9 +112,12 @@
         const glow = 0.25 + 0.75 * Math.max(0, Math.sin(t * 1.6 + p.ph));
         const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 5);
         g.addColorStop(0, p.c); g.addColorStop(1, 'rgba(240,220,90,0)');
-        ctx.globalAlpha = glow; ctx.fillStyle = g;
+        const hv = heartAmt(p, now);
+        ctx.globalAlpha = glow * (1 - hv); ctx.fillStyle = g;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 5, 0, 6.28); ctx.fill();
         ctx.fillStyle = '#fff6b0'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * .7, 0, 6.28); ctx.fill();
+        if (hv > 0) { ctx.save(); ctx.translate(p.x, p.y); ctx.globalAlpha = hv * .9;
+          drawHeart(p.r * 3 * (.5 + .5 * hv), p.hc || (p.hc = pick(HEARTC))); ctx.restore(); }
         continue;
       }
       p.y += p.vy * k;
@@ -102,8 +125,17 @@
       p.rot += p.vr * k;
       if (p.y > H + 20 || p.x < -30 || p.x > W + 30) Object.assign(p, make(false));
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
-      ctx.globalAlpha = season === 'winter' ? 0.9 : 0.85;
-      if (season === 'winter') {
+      const base = season === 'winter' ? 0.9 : 0.85, hv = heartAmt(p, now);
+      if (hv > 0) {                                           // 爱心（摆正一点，轻轻摇）
+        ctx.save(); ctx.rotate(-p.rot + Math.sin(t * 2 + p.ph) * .35);
+        ctx.globalAlpha = base * hv;
+        drawHeart(Math.max(7, p.r * 1.8) * (.4 + .6 * hv), p.hc || (p.hc = pick(HEARTC)));
+        ctx.restore();
+        ctx.scale(1 - hv, 1 - hv);
+      }
+      ctx.globalAlpha = base * (1 - hv);
+      if (hv >= 1) { /* 完全变成爱心时不画原来的 */ }
+      else if (season === 'winter') {
         if (p.flake) drawFlake(p);
         else { ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(0, 0, p.r * .6, 0, 6.28); ctx.fill(); }
       } else if (season === 'spring') {
