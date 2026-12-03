@@ -54,7 +54,7 @@
 
 ## 心情打卡（mood/）
 
-链接：`https://beasts75.github.io/notion-photo-wall/mood/?v=1`
+链接：`https://beasts75.github.io/notion-photo-wall/mood/?v=2`
 
 每天各自点一个表情；右上角「▦ 格子」切换到一年的心情格子图。
 
