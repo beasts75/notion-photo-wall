@@ -7,12 +7,12 @@
 <meta name="robots" content="noindex, nofollow">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
     font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", SimSun, Georgia, serif; }
   #wrap { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; justify-content: center; }
   svg { width: 100%; height: 100%; display: block; overflow: visible; }
   #cap { flex: 0 0 auto; color: #9a958e; font-size: max(11px, min(3.4vw, 5vh)); letter-spacing: .12em;
-    padding: .2em 0 .5em; white-space: nowrap; }
+    padding: .15em 0 .25em; white-space: nowrap; }
   #cap b { color: #7d8f6a; font-weight: 400; }
   .sway { transform-origin: 100px 214px; animation: sway 7s ease-in-out infinite; }
   @keyframes sway { 0%,100% { transform: rotate(-1.1deg); } 50% { transform: rotate(1.1deg); } }
@@ -23,7 +23,7 @@
 </style>
 </head>
 <body>
-<div id="wrap"><svg id="svg" viewBox="0 0 200 262" preserveAspectRatio="xMidYMax meet" aria-label="小盆栽"></svg></div>
+<div id="wrap"><svg id="svg" viewBox="0 0 200 262" preserveAspectRatio="xMidYMid meet" aria-label="小盆栽"></svg></div>
 <div id="cap"></div>
 <script>
 // 网址参数（可选）：
@@ -61,7 +61,9 @@ function quad(s, t) {  // 二次贝塞尔上的点和切线角度
 const STAGES = [[0, '一颗种子'], [1, '破土'], [5, '发芽'], [20, '长叶'], [40, '含苞'], [80, '开花'], [200, '结果']];
 const stageOf = n => STAGES.filter(s => n >= s[0]).pop()[1];
 
+const pops = [];
 function draw(n, grew) {
+  pops.length = 0;
   svg.textContent = '';
   const BASE = 214;
   // 花盆
@@ -130,7 +132,7 @@ function draw(n, grew) {
       else if (grew && j >= m - Math.ceil(grew / stems.length)) newest.push(body);
     }
   });
-  if (grew) newest.forEach(b => b.parentNode.setAttribute('class', 'pop'));
+  if (grew) newest.forEach(b => pops.push([b.parentNode, 'pop']));
 
   // 花苞（40 条起）和花（80 条起每 20 条多一朵）
   const tips = [main].concat(stems.slice(1).reverse());
@@ -144,7 +146,7 @@ function draw(n, grew) {
       const col = C.petals[k % C.petals.length];
       for (let i = 0; i < 5; i++) el('ellipse', { cx: 0, cy: -r * .62, rx: r * .42, ry: r * .62, fill: col, transform: `rotate(${i * 72})` }, f);
       el('circle', { r: r * .32, fill: C.center }, f);
-      if (grew && k === F - 1) f.setAttribute('class', 'popc');
+      if (grew && k === F - 1) pops.push([f, 'popc']);
     } else if (k < F + buds) {
       const b = el('g', { transform: `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${(quad(s, 1).a + 90).toFixed(1)})` }, g);
       el('ellipse', { cx: 0, cy: -2.4, rx: 1.9, ry: 3, fill: C.bud }, b);
@@ -161,8 +163,17 @@ function draw(n, grew) {
     el('path', { d: 'M0 0 L0 3', stroke: C.stem, 'stroke-width': .7 }, fr);
     el('path', { d: 'M0 2.6 C3.6 2.6 4.4 8 4.2 9.6 C4 12.4 2 13.6 0 13.6 C-2 13.6 -4 12.4 -4.2 9.6 C-4.4 8 -3.6 2.6 0 2.6 Z', fill: C.fruit }, fr);
     el('ellipse', { cx: 0, cy: 9.6, rx: 2.3, ry: 2.8, fill: C.fruitIn }, fr);
-    if (grew && k === Fr - 1) fr.setAttribute('class', 'popc');
+    if (grew && k === Fr - 1) pops.push([fr, 'popc']);
   }
+}
+
+// 把画面裁到植物和花盆刚好装下，框里不留大片空白（植物还小时最多放大到花盆占一半高）
+function fit() {
+  const bb = svg.getBBox(), pad = 5, MIN_H = 120;
+  const half = Math.max(100 - bb.x, bb.x + bb.width - 100, 46) + pad;
+  const bottom = bb.y + bb.height + pad;
+  const top = Math.min(bb.y - pad, bottom - MIN_H);
+  svg.setAttribute('viewBox', `${(100 - half).toFixed(1)} ${top.toFixed(1)} ${(half * 2).toFixed(1)} ${(bottom - top).toFixed(1)}`);
 }
 
 function show(n, by, preview) {
@@ -171,6 +182,8 @@ function show(n, by, preview) {
   if (!preview) try { last = localStorage.getItem(KEY); localStorage.setItem(KEY, n); } catch (e) {}
   const grew = last !== null && n > +last ? n - +last : 0;
   draw(n, grew);
+  fit();
+  pops.forEach(([e, c]) => e.setAttribute('class', c));
   cap.innerHTML = '';
   cap.append('第 ');
   const b = document.createElement('b'); b.textContent = n; cap.append(b);
