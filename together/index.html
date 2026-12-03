@@ -10,13 +10,13 @@
   body { display: flex; align-items: center; justify-content: center;
     font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", SimSun, Georgia, serif; }
   #box { position: relative; z-index: 20; text-align: center; padding: 8px; }
-  #title { color: #8a8680; font-size: clamp(13px, 2.6vw, 17px); letter-spacing: .12em; margin-bottom: 12px; }
-  #units { display: flex; gap: clamp(5px, 1.2vw, 10px); justify-content: center; }
+  #title { color: #8a8680; font-size: max(13px, min(2.6vw, 9vh)); letter-spacing: .14em; margin-bottom: min(1.6vw, 5vh); }
+  #units { display: flex; gap: max(5px, min(1.3vw, 4.5vh)); justify-content: center; }
   .u { display: flex; flex-direction: column; align-items: center; }
-  .n { background: #262626; color: #f4f1ec; border-radius: 6px; min-width: 1.9em;
-    font: 400 clamp(17px, 4.2vw, 28px)/1 "SF Mono", "Menlo", "Consolas", monospace; letter-spacing: .14em;
-    padding: .34em .2em .34em .34em; box-shadow: 0 3px 8px rgba(0,0,0,.22); }
-  .l { color: #9a958e; font-size: clamp(9px, 1.6vw, 12px); margin-top: 7px; }
+  .n { background: #262626; color: #f4f1ec; border-radius: .22em; min-width: 1.9em;
+    font: 400 max(17px, min(4.8vw, 18vh))/1 "SF Mono", "Menlo", "Consolas", monospace; letter-spacing: .14em;
+    padding: .34em .2em .34em .34em; box-shadow: 0 .1em .3em rgba(0,0,0,.22); }
+  .l { color: #9a958e; font-size: max(10px, min(1.4vw, 5vh)); margin-top: min(.8vw, 2.5vh); letter-spacing: .05em; }
 </style>
 </head>
 <body>
