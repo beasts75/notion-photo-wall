@@ -24,7 +24,6 @@
     border-radius: 999px; padding: .3em .85em; cursor: pointer; transition: transform .12s; letter-spacing: .06em; }
   #pokeBtn:active { transform: scale(.9); }
   #counts b { color: #c2416b; font-weight: 600; }
-  #who { cursor: pointer; text-decoration: underline dotted; opacity: .7; }
   #pick { display: none; gap: .5em; align-items: center; }
   #pick button { font: inherit; border: 1px solid #ddd; background: #fff; border-radius: 999px; padding: .2em .8em; cursor: pointer; }
   .heart { position: fixed; z-index: 30; pointer-events: none; font-size: max(16px, min(2.6vw, 9vh));
@@ -108,9 +107,7 @@ tick(); setInterval(tick, 1000);
   const n = { zhuwen: 0, xinyu: 0 }; let shownDay = day(), first = true;
 
   function render() {
-    counts.innerHTML = `今天 筑文 <b>${n.zhuwen}</b> · 鑫语 <b>${n.xinyu}</b>` +
-      (me ? ` <span id="who" title="点这里换人">（我是${NAME[me]}）</span>` : '');
-    const w = document.getElementById('who'); if (w) w.onclick = () => { me = null; showPick(); };
+    counts.innerHTML = `今天 筑文 <b>${n.zhuwen}</b> · 鑫语 <b>${n.xinyu}</b>`;
   }
   function showPick() { btn.style.display = 'none'; pick.style.display = 'flex'; }
   pick.querySelectorAll('button').forEach(b => b.onclick = () => {
@@ -140,6 +137,9 @@ tick(); setInterval(tick, 1000);
     catch (e) { say('网络不太好，这次可能没记上'); }
   }
   btn.onclick = poke;
+  // 换人：在按钮上右键（手机上长按）
+  btn.title = '右键或长按可以换人';
+  btn.addEventListener('contextmenu', e => { e.preventDefault(); showPick(); });
 
   async function refresh() {
     if (day() !== shownDay) { shownDay = day(); n.zhuwen = n.xinyu = 0; }
