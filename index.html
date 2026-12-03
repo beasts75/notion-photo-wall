@@ -55,12 +55,13 @@
     const m = location.hostname.match(/^([^.]+)\.github\.io$/);
     if (!m) return null;
     const owner = m[1], repo = location.pathname.split('/').filter(Boolean)[0] || (owner + '.github.io');
-    const key = 'pw-list-' + owner + '/' + repo, cached = sessionStorage.getItem(key);
-    if (cached) return JSON.parse(cached);
+    // 短暂缓存 2 分钟（避免频繁请求），空清单不缓存，这样新上传的照片很快就能出现
+    const key = 'pw-list2-' + owner + '/' + repo, cached = JSON.parse(sessionStorage.getItem(key) || 'null');
+    if (cached && Date.now() - cached.t < 120000) return cached.list;
     const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/photos`);
     if (!r.ok) return null;
     const list = (await r.json()).filter(f => f.type === 'file' && IMG.test(f.name)).map(f => f.name);
-    sessionStorage.setItem(key, JSON.stringify(list));
+    if (list.length) sessionStorage.setItem(key, JSON.stringify({ t: Date.now(), list }));
     return list;
   }
   async function listFromJson() {
