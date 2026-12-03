@@ -1,0 +1,30 @@
+name: 心情打卡 · 存档
+
+on:
+  schedule:
+    - cron: "40 */6 * * *"   # 每 6 小时一次
+  workflow_dispatch:          # 也可以在 Actions 页面手动点 Run workflow
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mood
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 把最近两周的心情抄进 mood/data.json
+        run: python3 scripts/archive_moods.py
+      - name: 有变化就保存
+        run: |
+          if git diff --quiet mood/data.json; then echo "没有变化"; exit 0; fi
+          git config user.name "mood-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add mood/data.json
+          git commit -m "心情打卡：存档"
+          git pull --rebase
+          git push

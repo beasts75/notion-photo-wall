@@ -51,3 +51,13 @@
 - 想马上更新：仓库 Actions → 小盆栽 · 数留言 → Run workflow
 
 密钥保存在仓库 Settings → Secrets and variables → Actions 里，名字叫 `NOTION_TOKEN`。
+
+## 心情打卡（mood/）
+
+链接：`https://beasts75.github.io/notion-photo-wall/mood/?v=1`
+
+每天各自点一个表情；右上角「▦ 格子」切换到一年的心情格子图。
+
+- 默认打开格子图：`?view=grid`
+- 数据：每人每天一个数字，存在免注册的计数服务 abacus.jasoncameron.dev（和「想你」按钮同一个）；GitHub 每 6 小时把最近两周的心情抄进 `mood/data.json` 永久保存。只存数字，不存文字；知道网址的人能看到心情颜色。
+- 想马上存档：仓库 Actions → 心情打卡 · 存档 → Run workflow
