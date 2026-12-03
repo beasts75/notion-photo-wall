@@ -76,7 +76,11 @@
   if (q.get('order') === 'random') names.sort(() => Math.random() - .5);
   const urls = names.map(n => /^https?:/.test(n) ? n : 'photos/' + encodeURIComponent(n));
 
-  if (!urls.length) { document.getElementById('empty').style.display = 'flex'; return; }
+  if (!urls.length) {
+    document.getElementById('empty').style.display = 'flex';
+    setInterval(async () => { sessionStorage.clear(); try { const f = await listFromGitHub(); if (f && f.length) location.reload(); } catch (e) {} }, 300000);
+    return;
+  }
 
   const wall = document.getElementById('wall'), dots = document.getElementById('dots');
   const slides = urls.map((u, i) => {
