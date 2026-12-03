@@ -17,13 +17,36 @@
     font: 400 max(17px, min(4.8vw, 18vh))/1 "SF Mono", "Menlo", "Consolas", monospace; letter-spacing: .14em;
     padding: .34em .2em .34em .34em; box-shadow: 0 .1em .3em rgba(0,0,0,.22); }
   .l { color: #9a958e; font-size: max(10px, min(1.4vw, 5vh)); margin-top: min(.8vw, 2.5vh); letter-spacing: .05em; }
+
+  #poke { margin-top: min(2.4vw, 7vh); display: flex; align-items: center; justify-content: center;
+    gap: min(1.6vw, 5vh); font-size: max(11px, min(1.5vw, 5.5vh)); color: #9a958e; flex-wrap: wrap; }
+  #pokeBtn { font: inherit; font-size: 1.15em; color: #c2416b; background: #fff0f4; border: 1px solid #f5c2d1;
+    border-radius: 999px; padding: .35em 1.1em; cursor: pointer; transition: transform .12s; letter-spacing: .08em; }
+  #pokeBtn:active { transform: scale(.92); }
+  #counts b { color: #c2416b; font-weight: 600; }
+  #who { cursor: pointer; text-decoration: underline dotted; opacity: .7; }
+  #pick { display: none; gap: .6em; align-items: center; }
+  #pick button { font: inherit; border: 1px solid #ddd; background: #fff; border-radius: 999px; padding: .25em .9em; cursor: pointer; }
+  .heart { position: fixed; z-index: 30; pointer-events: none; font-size: max(16px, min(2.6vw, 9vh));
+    animation: rise 2.4s ease-out forwards; }
+  @keyframes rise { 0% { transform: translate(0,0) scale(.6); opacity: 0; } 15% { opacity: 1; }
+    100% { transform: translate(var(--dx), -70vh) scale(1.2) rotate(var(--r)); opacity: 0; } }
+  #toast { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 31; background: #fff0f4;
+    color: #c2416b; border-radius: 999px; padding: .3em 1em; font-size: max(12px, min(1.5vw, 5vh));
+    opacity: 0; transition: opacity .4s; pointer-events: none; }
 </style>
 </head>
 <body>
 <div id="box">
   <div id="title"></div>
   <div id="units"></div>
+  <div id="poke">
+    <button id="pokeBtn">💗 想你</button>
+    <span id="pick">你是谁？<button data-w="zhuwen">筑文</button><button data-w="xinyu">鑫语</button></span>
+    <span id="counts"></span>
+  </div>
 </div>
+<div id="toast"></div>
 <script>
 // 网址参数（可选）：
 //   ?start=2026-05-04T00:00  在一起的时刻（当地时间）
@@ -68,6 +91,72 @@ function tick() {
   diff().forEach((v, i) => { const t = String(v).padStart(2, '0'); if (cells[i].textContent !== t) cells[i].textContent = t; });
 }
 tick(); setInterval(tick, 1000);
+
+// ===== 戳一戳 / 想你 =====
+// 计数存在免费计数服务 abacus.jasoncameron.dev（不用注册），只存数字，不存任何文字。
+// 每天一个新计数（按上面设置的时区算“今天”），筑文和鑫语分开记。
+(function () {
+  if (q.get('poke') === '0') { document.getElementById('poke').style.display = 'none'; return; }
+  const API = 'https://abacus.jasoncameron.dev', NS = 'zwxy-together-k7q2m9';
+  const NAME = { zhuwen: '筑文', xinyu: '鑫语' };
+  const btn = document.getElementById('pokeBtn'), pick = document.getElementById('pick'),
+        counts = document.getElementById('counts'), toast = document.getElementById('toast');
+  let me = q.get('who') || localStorage.getItem('together-who');
+  const other = () => me === 'zhuwen' ? 'xinyu' : 'zhuwen';
+  const day = () => { const w = wall(new Date()); return '' + w[0] + String(w[1]).padStart(2, '0') + String(w[2]).padStart(2, '0'); };
+  const key = w => `poke-${day()}-${w}`;
+  const n = { zhuwen: 0, xinyu: 0 }; let shownDay = day(), first = true;
+
+  function render() {
+    counts.innerHTML = `今天 筑文 <b>${n.zhuwen}</b> 次 · 鑫语 <b>${n.xinyu}</b> 次` +
+      (me ? ` <span id="who" title="点这里换人">（我是${NAME[me]}）</span>` : '');
+    const w = document.getElementById('who'); if (w) w.onclick = () => { me = null; showPick(); };
+  }
+  function showPick() { btn.style.display = 'none'; pick.style.display = 'flex'; }
+  pick.querySelectorAll('button').forEach(b => b.onclick = () => {
+    me = b.dataset.w; localStorage.setItem('together-who', me);
+    pick.style.display = 'none'; btn.style.display = ''; render(); poke();
+  });
+
+  function hearts(count, fromEl) {
+    const r = (fromEl || btn).getBoundingClientRect();
+    for (let i = 0; i < count; i++) setTimeout(() => {
+      const h = document.createElement('div'); h.className = 'heart';
+      h.textContent = ['💗', '💕', '💖', '❤️', '💓'][Math.floor(Math.random() * 5)];
+      h.style.left = (r.left + r.width / 2 + (Math.random() - .5) * r.width) + 'px';
+      h.style.top = (r.top) + 'px';
+      h.style.setProperty('--dx', (Math.random() - .5) * 160 + 'px');
+      h.style.setProperty('--r', (Math.random() - .5) * 60 + 'deg');
+      document.body.appendChild(h); setTimeout(() => h.remove(), 2600);
+    }, i * 90);
+  }
+  function say(t) { toast.textContent = t; toast.style.opacity = 1; clearTimeout(say.t); say.t = setTimeout(() => toast.style.opacity = 0, 3000); }
+
+  async function poke() {
+    if (!me) return showPick();
+    n[me]++; render(); hearts(10);
+    try { const r = await fetch(`${API}/hit/${NS}/${key(me)}`); if (r.ok) { const v = (await r.json()).value; if (v > n[me]) n[me] = v; render(); } }
+    catch (e) { say('网络不太好，这次可能没记上'); }
+  }
+  btn.onclick = poke;
+
+  async function refresh() {
+    if (day() !== shownDay) { shownDay = day(); n.zhuwen = n.xinyu = 0; }
+    for (const w of ['zhuwen', 'xinyu']) {
+      try {
+        const r = await fetch(`${API}/get/${NS}/${key(w)}?t=${Date.now()}`);
+        const v = r.ok ? (await r.json()).value : 0;
+        if (v > n[w]) {
+          if (!first && me && w === other()) { hearts(Math.min(15, 6 + (v - n[w]) * 2), counts); say(`${NAME[w]}在想你 💗`); }
+          n[w] = v;
+        }
+      } catch (e) {}
+    }
+    first = false; render();
+  }
+  render(); refresh(); setInterval(refresh, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+})();
 </script>
 <script src="../decor/fall.js?v=2"></script>
 </body>
