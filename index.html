@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>照片墙</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  body.solid { background: #faf7f2; }
+  #wall { position: fixed; inset: 0; border-radius: var(--radius, 12px); overflow: hidden; }
+  .slide { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
+  .slide.show { opacity: 1; }
+  .slide .bg { position: absolute; inset: -40px; background-size: cover; background-position: center;
+    filter: blur(28px) saturate(1.1); transform: scale(1.1); opacity: .55; }
+  .slide img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  body.cover .slide img { object-fit: cover; }
+  body.cover .slide .bg { display: none; }
+  #dots { position: fixed; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center;
+    gap: 6px; z-index: 5; pointer-events: none; }
+  #dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.55);
+    box-shadow: 0 0 3px rgba(0,0,0,.3); transition: all .3s; }
+  #dots i.on { background: #fff; width: 16px; border-radius: 3px; }
+  .nav { position: fixed; top: 0; bottom: 0; width: 22%; z-index: 4; cursor: pointer; }
+  #prev { left: 0; } #next { right: 0; }
+  #empty { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    flex-direction: column; text-align: center; color: #8a7560; border-radius: var(--radius, 12px);
+    background: radial-gradient(circle at 20% 25%, #ffd9c7 0, transparent 40%),
+                radial-gradient(circle at 80% 30%, #ffe9a8 0, transparent 38%),
+                radial-gradient(circle at 30% 80%, #d6ecc9 0, transparent 40%),
+                radial-gradient(circle at 78% 78%, #f6c9d6 0, transparent 40%), #fbf6ee; }
+  #empty .big { font-size: clamp(28px, 8vw, 54px); letter-spacing: .3em; margin-bottom: .3em; }
+  #empty .t { font-size: clamp(14px, 3.6vw, 20px); letter-spacing: .15em; }
+  #empty .s { font-size: clamp(11px, 2.6vw, 13px); opacity: .7; margin-top: .8em; }
+</style>
+</head>
+<body>
+<div id="wall"></div>
+<div id="dots"></div>
+<div class="nav" id="prev"></div><div class="nav" id="next"></div>
+<div id="empty"><div class="big">🍑 🍒 🍐</div><div class="t">照片墙</div><div class="s">等第一张照片放进来～</div></div>
+<script>
+(async function () {
+  // 网址参数（可选）：?interval=6 每张停留秒数；?fit=cover 铺满裁切；?bg=solid 米色底；?radius=0 直角；?order=random 随机
+  const q = new URLSearchParams(location.search);
+  const interval = Math.max(2, parseFloat(q.get('interval') || '5')) * 1000;
+  if (q.get('fit') === 'cover') document.body.classList.add('cover');
+  if (q.get('bg') === 'solid') document.body.classList.add('solid');
+  if (q.has('radius')) document.documentElement.style.setProperty('--radius', q.get('radius') + 'px');
+  const IMG = /\.(jpe?g|png|gif|webp|avif|heic)$/i;
+
+  async function listFromGitHub() {
+    // 网址形如 https://用户名.github.io/仓库名/ ，据此自动读取 photos 文件夹
+    const m = location.hostname.match(/^([^.]+)\.github\.io$/);
+    if (!m) return null;
+    const owner = m[1], repo = location.pathname.split('/').filter(Boolean)[0] || (owner + '.github.io');
+    const key = 'pw-list-' + owner + '/' + repo, cached = sessionStorage.getItem(key);
+    if (cached) return JSON.parse(cached);
+    const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/photos`);
+    if (!r.ok) return null;
+    const list = (await r.json()).filter(f => f.type === 'file' && IMG.test(f.name)).map(f => f.name);
+    sessionStorage.setItem(key, JSON.stringify(list));
+    return list;
+  }
+  async function listFromJson() {
+    try { const r = await fetch('photos.json', { cache: 'no-store' }); return r.ok ? await r.json() : []; }
+    catch (e) { return []; }
+  }
+
+  let names = null;
+  try { names = await listFromGitHub(); } catch (e) {}
+  if (!names || !names.length) names = await listFromJson();
+  names = names.filter(n => IMG.test(n)).sort();
+  if (q.get('order') === 'random') names.sort(() => Math.random() - .5);
+  const urls = names.map(n => /^https?:/.test(n) ? n : 'photos/' + encodeURIComponent(n));
+
+  if (!urls.length) { document.getElementById('empty').style.display = 'flex'; return; }
+
+  const wall = document.getElementById('wall'), dots = document.getElementById('dots');
+  const slides = urls.map((u, i) => {
+    const s = document.createElement('div'); s.className = 'slide';
+    s.innerHTML = `<div class="bg"></div><img alt="" ${i > 1 ? 'loading="lazy"' : ''}>`;
+    s.querySelector('img').src = u; s.querySelector('.bg').style.backgroundImage = `url("${u}")`;
+    s.querySelector('img').onerror = () => { s.dataset.bad = 1; };
+    wall.appendChild(s);
+    if (urls.length > 1 && urls.length <= 20) dots.appendChild(document.createElement('i'));
+    return s;
+  });
+  let cur = -1, timer;
+  function go(n) {
+    for (let k = 0; k < slides.length; k++) {           // 跳过加载失败的照片
+      const i = ((n + k * Math.sign(n - cur || 1)) % slides.length + slides.length) % slides.length;
+      if (!slides[i].dataset.bad) { n = i; break; }
+    }
+    slides.forEach((s, i) => s.classList.toggle('show', i === n));
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === n));
+    cur = n; clearTimeout(timer);
+    if (slides.length > 1) timer = setTimeout(() => go(cur + 1), interval);
+  }
+  go(0);
+  document.getElementById('next').onclick = () => go(cur + 1);
+  document.getElementById('prev').onclick = () => go(cur - 1);
+  let x0 = null;
+  addEventListener('touchstart', e => x0 = e.touches[0].clientX, { passive: true });
+  addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0;
+    if (Math.abs(dx) > 40) go(cur + (dx < 0 ? 1 : -1)); x0 = null; });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) go(cur); });
+})();
+</script>
+</body>
+</html>
