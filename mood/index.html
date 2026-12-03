@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>心情</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", SimSun, Georgia, serif;
+    color: #8a8680; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  button { font: inherit; color: inherit; }
+  .view { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; }
+  .view.on { display: flex; }
+
+  /* 切换按钮 */
+  #flip { position: fixed; right: 8px; top: 6px; z-index: 30; border: 1px solid #e6dfd6; background: rgba(255,255,255,.75);
+    border-radius: 999px; padding: .25em .75em; cursor: pointer; font-size: max(11px, min(1.4vw, 4.2vh)); letter-spacing: .08em; color: #9a958e; }
+  #flip:hover { color: #c2416b; border-color: #f5c2d1; }
+
+  /* ===== 今天 ===== */
+  #today { flex-direction: column; gap: min(2.2vh, 1.6vw); }
+  #date { font-size: max(12px, min(1.9vw, 6vh)); letter-spacing: .18em; }
+  #people { display: flex; gap: min(6vw, 8vh); }
+  .p { display: flex; flex-direction: column; align-items: center; gap: min(1.6vh, 1.2vw); }
+  .who { font-size: max(12px, min(1.7vw, 5.5vh)); letter-spacing: .14em; cursor: default; }
+  .big { width: max(44px, min(9vw, 26vh)); height: max(44px, min(9vw, 26vh)); border-radius: 50%; display: flex;
+    align-items: center; justify-content: center; font-size: max(26px, min(5.4vw, 15vh)); background: rgba(150,140,130,.09);
+    transition: background .3s, transform .2s; }
+  .big.pop { transform: scale(1.12); }
+  .big .dot { color: #cfc8bf; font-size: .5em; }
+  .opts { display: flex; gap: max(2px, min(.5vw, 1.5vh)); }
+  .opts button { border: 0; background: none; cursor: pointer; border-radius: 50%; padding: .18em;
+    font-size: max(16px, min(2.5vw, 7.5vh)); line-height: 1; opacity: .55; transition: opacity .15s, transform .15s, background .15s; }
+  .opts button:hover { opacity: 1; transform: scale(1.15); }
+  .opts button.sel { opacity: 1; background: rgba(150,140,130,.14); }
+  .p.locked .opts button { cursor: default; pointer-events: none; }
+  .p.locked .opts button:not(.sel) { opacity: .22; }
+  .lbl { font-size: max(10px, min(1.25vw, 4vh)); letter-spacing: .1em; height: 1.3em; }
+
+  /* ===== 格子图 ===== */
+  #grid { flex-direction: column; --c: 12px; }
+  #ynav { display: flex; align-items: center; gap: .6em; font-size: max(11px, calc(var(--c) * .95)); letter-spacing: .12em; margin-bottom: calc(var(--c) * .5); }
+  #ynav button { border: 0; background: none; cursor: pointer; padding: 0 .3em; color: #b5afa7; font-size: 1.1em; }
+  #ynav button:disabled { visibility: hidden; }
+  #boards { display: flex; gap: calc(var(--c) * 1.5); }
+  #boards.stack { flex-direction: column; gap: calc(var(--c) * .8); }
+  .board .nm { font-size: max(10px, calc(var(--c) * .8)); letter-spacing: .14em; margin: 0 0 calc(var(--c) * .25) calc(var(--c) * 1.6); }
+  .cells { display: grid; grid-template-columns: calc(var(--c) * 1.6) repeat(31, var(--c)); grid-auto-rows: var(--c); }
+  .cells .m { font-size: max(8px, calc(var(--c) * .55)); line-height: var(--c); color: #b5afa7; white-space: nowrap; }
+  .cells i { margin: calc(var(--c) * .09); border-radius: calc(var(--c) * .22); background: rgba(150,140,130,.11); }
+  .cells i.fut { background: rgba(150,140,130,.05); }
+  .cells i.no { background: none; }
+  .cells i.td { box-shadow: 0 0 0 1px #c2416b inset; }
+  #legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .3em 1em; margin-top: calc(var(--c) * .7);
+    font-size: max(10px, calc(var(--c) * .72)); }
+  #legend span { display: inline-flex; align-items: center; gap: .3em; }
+  #legend b { display: inline-block; width: .9em; height: .9em; border-radius: .22em; }
+
+  #pick { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; gap: .6em;
+    background: rgba(255,255,255,.85); font-size: max(13px, min(1.8vw, 6vh)); }
+  #pick button { border: 1px solid #e6dfd6; background: #fff; border-radius: 999px; padding: .3em 1.1em; cursor: pointer; }
+  #toast { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 41; background: #fff0f4; color: #c2416b;
+    border-radius: 999px; padding: .3em 1em; font-size: max(11px, min(1.4vw, 4.5vh)); opacity: 0; transition: opacity .4s; pointer-events: none; }
+</style>
+</head>
+<body>
+<button id="flip"></button>
+
+<div id="today" class="view">
+  <div id="date"></div>
+  <div id="people"></div>
+</div>
+
+<div id="grid" class="view">
+  <div id="ynav"><button id="prev">‹</button><span id="year"></span><button id="next">›</button></div>
+  <div id="boards"></div>
+  <div id="legend"></div>
+</div>
+
+<div id="pick">你是谁？<button data-w="zhuwen">筑文</button><button data-w="xinyu">鑫语</button></div>
+<div id="toast"></div>
+
+<script>
+// 心情打卡：默认显示「今天」，右上角按钮切换到一年的格子图。
+// 网址参数（可选）：?view=grid 默认打开格子图   ?tz=Asia/Shanghai 按哪里的日期算“今天”   ?who=zhuwen|xinyu
+//
+// 数据存在哪：
+//   1. 每人每天一个计数，放在免注册的计数服务 abacus.jasoncameron.dev（和「想你」按钮同一个服务），只存数字，没有文字。
+//      计数除以 6 的余数就是心情编号，换心情就多“点”几下，所以不需要任何密码。
+//   2. GitHub 每天自动把最近两周的心情抄进 mood/data.json 永久保存，格子图读这个文件 + 最近几天的实时数据。
+// 心情的顺序（编号）一旦用了就不要改，只能在最后加新的。
+const MOODS = [
+  { e: '😄', n: '开心', c: '#f6c76b' },
+  { e: '🥰', n: '甜蜜', c: '#f4a6bb' },
+  { e: '😌', n: '平静', c: '#a8d5ba' },
+  { e: '😴', n: '累了', c: '#bdb6dc' },
+  { e: '😢', n: '难过', c: '#9cc3e4' },
+  { e: '😤', n: '烦躁', c: '#e8967a' },
+];
+const K = MOODS.length;
+const API = 'https://abacus.jasoncameron.dev', NS = 'zwxy-mood-r4t8n2';
+const WHO = ['zhuwen', 'xinyu'], NAME = { zhuwen: '筑文', xinyu: '鑫语' };
+const q = new URLSearchParams(location.search);
+const TZ = q.get('tz') || 'Asia/Shanghai';
+const $ = id => document.getElementById(id);
+
+const fmt = new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: 'numeric', day: 'numeric' });
+function ymd(d) { const p = Object.fromEntries(fmt.formatToParts(d).map(x => [x.type, +x.value])); return [p.year, p.month, p.day]; }
+const pad = n => String(n).padStart(2, '0');
+const keyOf = (y, m, d) => '' + y + pad(m) + pad(d);
+const todayKey = () => keyOf(...ymd(new Date()));
+function lastDays(n) { const out = [], t = Date.now(); for (let i = 0; i < n; i++) out.push(keyOf(...ymd(new Date(t - i * 864e5)))); return [...new Set(out)]; }
+const moodOf = v => v > 0 ? (v - 1) % K : -1;
+
+function say(t) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(say.t); say.t = setTimeout(() => el.style.opacity = 0, 2600); }
+
+async function getVal(who, day) {
+  const r = await fetch(`${API}/get/${NS}/mood-${day}-${who}?t=${Date.now()}`);
+  if (r.status === 404) return 0;
+  if (!r.ok) throw new Error(r.status);
+  return (await r.json()).value;
+}
+
+// ===== 数据 =====
+const data = { zhuwen: {}, xinyu: {} };     // { who: { 'YYYYMMDD': moodIndex } }
+let archiveLoaded = false;
+async function loadArchive() {
+  if (archiveLoaded) return;
+  try { const r = await fetch('data.json?t=' + Date.now()); if (r.ok) {
+    const j = await r.json(); for (const w of WHO) Object.assign(data[w], j[w] || {}, data[w]); archiveLoaded = true; } } catch (e) {}
+}
+async function loadRecent(days) {
+  await Promise.all(days.flatMap(d => WHO.map(async w => {
+    try { const m = moodOf(await getVal(w, d)); if (m >= 0) data[w][d] = m; } catch (e) {}
+  })));
+}
+
+// ===== 我是谁 =====
+let me = q.get('who') || localStorage.getItem('together-who');
+if (!WHO.includes(me)) me = null;
+function setMe(w) { me = w; localStorage.setItem('together-who', w); renderToday(); }
+$('pick').querySelectorAll('button').forEach(b => b.onclick = () => { $('pick').style.display = 'none'; setMe(b.dataset.w); });
+
+// ===== 今天 =====
+const cols = {};
+for (const w of WHO) {
+  const p = document.createElement('div'); p.className = 'p';
+  p.innerHTML = `<div class="who"></div><div class="big"></div><div class="opts"></div><div class="lbl"></div>`;
+  p.querySelector('.who').textContent = NAME[w];
+  const opts = p.querySelector('.opts');
+  MOODS.forEach((m, i) => {
+    const b = document.createElement('button'); b.textContent = m.e; b.title = m.n;
+    b.onclick = () => choose(w, i); opts.appendChild(b);
+  });
+  // 换人：在自己名字上右键 / 长按
+  p.querySelector('.who').addEventListener('contextmenu', e => { e.preventDefault(); $('pick').style.display = 'flex'; });
+  $('people').appendChild(p); cols[w] = p;
+}
+function renderToday() {
+  const [y, m, d] = ymd(new Date()), k = keyOf(y, m, d);
+  $('date').textContent = `${m}月${d}日`;
+  for (const w of WHO) {
+    const p = cols[w], i = data[w][k] ?? -1, big = p.querySelector('.big');
+    p.classList.toggle('locked', !!me && me !== w);
+    big.innerHTML = i >= 0 ? MOODS[i].e : '<span class="dot">·</span>';
+    big.style.background = i >= 0 ? MOODS[i].c + '55' : '';
+    p.querySelector('.lbl').textContent = i >= 0 ? MOODS[i].n : '';
+    p.querySelectorAll('.opts button').forEach((b, j) => b.classList.toggle('sel', j === i));
+  }
+}
+
+let busy = false;
+async function choose(w, i) {
+  if (me && me !== w) return;
+  if (!me) setMe(w);
+  if (busy) return; busy = true;
+  const k = todayKey(), before = data[w][k];
+  data[w][k] = i; renderToday();
+  const big = cols[w].querySelector('.big'); big.classList.add('pop'); setTimeout(() => big.classList.remove('pop'), 200);
+  try {
+    const v = await getVal(w, k), cur = moodOf(v);
+    let hits = cur < 0 ? i + 1 : (i - cur + K) % K;
+    let last = v;
+    while (hits-- > 0) {
+      const r = await fetch(`${API}/hit/${NS}/mood-${k}-${w}`);
+      if (!r.ok) throw new Error(r.status);
+      last = (await r.json()).value;
+    }
+    data[w][k] = moodOf(last); renderToday(); renderGrid();
+  } catch (e) {
+    if (before === undefined) delete data[w][k]; else data[w][k] = before;
+    renderToday(); say('网络不太好，没记上，再点一次试试');
+  }
+  busy = false;
+}
+
+// ===== 格子图 =====
+let year = ymd(new Date())[0];
+const legend = $('legend');
+MOODS.forEach(m => { const s = document.createElement('span'); s.innerHTML = `<b style="background:${m.c}"></b>${m.e}`; s.title = m.n; legend.appendChild(s); });
+
+function renderGrid() {
+  const [ty, tm, td] = ymd(new Date()), tk = keyOf(ty, tm, td);
+  $('year').textContent = year;
+  const years = Object.keys(data.zhuwen).concat(Object.keys(data.xinyu)).map(k => +k.slice(0, 4));
+  $('prev').disabled = year <= Math.min(ty, ...years);
+  $('next').disabled = year >= ty;
+  const boards = $('boards'); boards.innerHTML = '';
+  for (const w of WHO) {
+    const b = document.createElement('div'); b.className = 'board';
+    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = NAME[w]; b.appendChild(nm);
+    const g = document.createElement('div'); g.className = 'cells';
+    for (let m = 1; m <= 12; m++) {
+      const lab = document.createElement('span'); lab.className = 'm'; lab.textContent = m + '月'; g.appendChild(lab);
+      const dim = new Date(Date.UTC(year, m, 0)).getUTCDate();
+      for (let d = 1; d <= 31; d++) {
+        const c = document.createElement('i'), k = keyOf(year, m, d);
+        if (d > dim) c.className = 'no';
+        else {
+          const i = data[w][k];
+          if (i !== undefined) { c.style.background = MOODS[i].c; c.title = `${m}月${d}日 ${MOODS[i].e} ${MOODS[i].n}`; }
+          else { c.title = `${m}月${d}日`; if (k > tk) c.className = 'fut'; }
+          if (k === tk) c.classList.add('td');
+        }
+        g.appendChild(c);
+      }
+    }
+    b.appendChild(g); boards.appendChild(b);
+  }
+  fit();
+}
+$('prev').onclick = () => { year--; renderGrid(); };
+$('next').onclick = () => { year++; renderGrid(); };
+
+// 按嵌入框大小算格子大小：宽框左右并排，窄框上下叠放
+function fit() {
+  const W = innerWidth - 16, H = innerHeight - 16;
+  const side = Math.min(W / (2 * 32.6 + 1.5), H / (13.6 + 3.6));
+  const stack = Math.min(W / 32.6, H / (2 * 13.6 + 0.8 + 3.6));
+  const c = Math.max(5, Math.floor(Math.max(side, stack) * 10) / 10);
+  $('grid').style.setProperty('--c', c + 'px');
+  $('boards').classList.toggle('stack', stack > side);
+}
+addEventListener('resize', fit);
+
+// ===== 切换 =====
+let view = q.get('view') === 'grid' ? 'grid' : 'today';
+async function show(v) {
+  view = v;
+  $('today').classList.toggle('on', v === 'today');
+  $('grid').classList.toggle('on', v === 'grid');
+  $('flip').textContent = v === 'today' ? '▦ 格子' : '☺ 今天';
+  if (v === 'grid') { renderGrid(); await loadArchive(); renderGrid(); await loadRecent(lastDays(8)); renderGrid(); }
+  else renderToday();
+}
+$('flip').onclick = () => show(view === 'today' ? 'grid' : 'today');
+
+async function refreshToday() { if (busy) return; await loadRecent([todayKey()]); if (view === 'today') renderToday(); else renderGrid(); }
+show(view);
+refreshToday();
+setInterval(refreshToday, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshToday(); });
+</script>
+</body>
+</html>
