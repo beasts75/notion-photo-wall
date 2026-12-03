@@ -1,0 +1,31 @@
+name: 小盆栽 · 数留言
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # 每小时一次
+  workflow_dispatch:        # 也可以在 Actions 页面手动点 Run workflow
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plant
+  cancel-in-progress: false
+
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 数留言箱里的留言
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+        run: python3 scripts/count_messages.py
+      - name: 有变化就保存
+        run: |
+          if git diff --quiet plant/count.json; then echo "没有变化"; exit 0; fi
+          git config user.name "plant-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plant/count.json
+          git commit -m "小盆栽：留言数 $(python3 -c 'import json;print(json.load(open("plant/count.json"))["total"])')"
+          git push

@@ -39,3 +39,15 @@
 ## 注意
 
 这个网页是公开的，知道链接的人都能看到里面的照片。
+
+## 小盆栽（plant/）
+
+链接：`https://beasts75.github.io/notion-photo-wall/plant/?v=1`
+
+每条留言长一片叶子：40 条起有花苞，80 条起开花，200 条起结小牛油果。GitHub 每小时用 Notion 密钥数一次「🥑 留言箱」的留言，把数字写进 `plant/count.json`，网页只读这个数字，所以密钥不会公开。
+
+- 不要下面那行小字：`?label=0`
+- 预览某个数量的样子：`?n=300`
+- 想马上更新：仓库 Actions → 小盆栽 · 数留言 → Run workflow
+
+密钥保存在仓库 Settings → Secrets and variables → Actions 里，名字叫 `NOTION_TOKEN`。
