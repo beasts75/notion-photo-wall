@@ -72,7 +72,7 @@
   let names = null;
   try { names = await listFromGitHub(); } catch (e) {}
   if (!names || !names.length) names = await listFromJson();
-  names = names.filter(n => IMG.test(n)).sort();
+  names = names.filter(n => IMG.test(n)).sort((a, b) => a.localeCompare(b, 'zh', { numeric: true }));  // 1,2,…,10 按数字顺序
   if (q.get('order') === 'random') names.sort(() => Math.random() - .5);
   const urls = names.map(n => /^https?:/.test(n) ? n : 'photos/' + encodeURIComponent(n));
 
@@ -87,7 +87,10 @@
     const s = document.createElement('div'); s.className = 'slide';
     s.innerHTML = `<div class="bg"></div><img alt="" ${i > 1 ? 'loading="lazy"' : ''}>`;
     s.querySelector('img').src = u; s.querySelector('.bg').style.backgroundImage = `url("${u}")`;
-    s.querySelector('img').onerror = () => { s.dataset.bad = 1; };
+    // 刚上传的照片网页可能还没生成好（1～2 分钟），加载失败就过 30 秒再试，最多试 10 次
+    const im = s.querySelector('img'); let tries = 0;
+    im.onerror = () => { s.dataset.bad = 1; if (++tries <= 10) setTimeout(() => { im.src = u + (u.includes('?') ? '&' : '?') + 'r=' + Date.now(); }, 30000); };
+    im.onload = () => { delete s.dataset.bad; s.querySelector('.bg').style.backgroundImage = `url("${im.src}")`; };
     wall.appendChild(s);
     if (urls.length > 1 && urls.length <= 20) dots.appendChild(document.createElement('i'));
     return s;
