@@ -5,7 +5,9 @@
   NOTION_DATA_SOURCE_ID  留言箱的 ID（可选，默认就是你们的留言箱）
 """
 import json, os, sys, urllib.request, urllib.error
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+
+BJ = timezone(timedelta(hours=8))  # 北京时间
 
 TOKEN = os.environ.get("NOTION_TOKEN", "").strip()
 DS = os.environ.get("NOTION_DATA_SOURCE_ID", "").strip() or "3c869245-4acf-80b6-9bab-000b0e74dbf4"
@@ -24,7 +26,9 @@ def post(url, body, version):
 
 
 def count(url, version):
+    """返回：总数、每人条数、最近一条的时间、每天（北京时间）谁写了留言。"""
     total, by, cursor = 0, {}, None
+    last, days = "", {}
     while True:
         body = {"page_size": 100}
         if cursor: body["start_cursor"] = cursor
@@ -33,27 +37,38 @@ def count(url, version):
             total += 1
             who = ((page.get("properties", {}).get("发起人") or {}).get("select") or {}).get("name")
             if who: by[who] = by.get(who, 0) + 1
-        if not d.get("has_more"): return total, by
+            t = page.get("created_time") or ""
+            if t > last: last = t
+            if who and t:
+                day = datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(BJ).strftime("%Y-%m-%d")
+                days.setdefault(day, set()).add(who)
+        if not d.get("has_more"): return total, by, last, days
         cursor = d["next_cursor"]
 
 
 try:
-    total, by = count(f"https://api.notion.com/v1/data_sources/{DS}/query", "2025-09-03")
+    total, by, last, days = count(f"https://api.notion.com/v1/data_sources/{DS}/query", "2025-09-03")
 except urllib.error.HTTPError as e:
     print("新版接口失败：", e.code, e.read()[:300].decode(errors="replace"))
     print("如果是 404：请确认在 Notion 里把留言箱「连接」给了这个集成。")
     # 旧版接口兜底：用数据库 ID
-    total, by = count(f"https://api.notion.com/v1/databases/{DB}/query", "2022-06-28")
+    total, by, last, days = count(f"https://api.notion.com/v1/databases/{DB}/query", "2022-06-28")
 
 old = {}
 try:
     with open(OUT, encoding="utf-8") as f: old = json.load(f)
 except Exception: pass
 
-if old.get("total") == total and old.get("by") == by:
+# 只留最近 40 天，用来算「连续几天两个人都留言」
+cut = (datetime.now(BJ) - timedelta(days=40)).strftime("%Y-%m-%d")
+days = {k: sorted(v) for k, v in sorted(days.items()) if k >= cut}
+last = last[:19] + "Z" if last else ""
+
+data = {"total": total, "by": by, "last": last, "days": days}
+if all(old.get(k) == v for k, v in data.items()):
     print(f"没有变化：{total} 条"); sys.exit(0)
 
-data = {"total": total, "by": by, "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+data["updated"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 with open(OUT, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False); f.write("\n")
 print(f"更新：{old.get('total')} → {total} 条", by)

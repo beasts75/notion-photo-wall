@@ -29,6 +29,10 @@
 // 网址参数（可选）：
 //   ?label=0   不显示下面那行小字
 //   ?n=150     预览有 150 条留言时的样子（不读真实数量）
+//   ?weather=sun|moon|partly|cloud|fog|rain|snow|storm   预览某种天气（默认跟北京昌平实时天气）
+//   ?weather=0 不显示天气
+//   ?thirst=0~3  预览口渴程度（0 精神，3 很蔫）
+//   ?visitor=butterfly|bird|both  预览小访客
 const q = new URLSearchParams(location.search);
 const NS = 'http://www.w3.org/2000/svg';
 const svg = document.getElementById('svg');
@@ -61,9 +65,10 @@ function quad(s, t) {  // 二次贝塞尔上的点和切线角度
 const STAGES = [[0, '一颗种子'], [1, '破土'], [5, '发芽'], [20, '长叶'], [40, '含苞'], [80, '开花'], [200, '结果']];
 const stageOf = n => STAGES.filter(s => n >= s[0]).pop()[1];
 
-const pops = [];
+const pops = [], droopers = [], heads = [];
+let plantInfo = null;
 function draw(n, grew) {
-  pops.length = 0;
+  pops.length = 0; droopers.length = 0; heads.length = 0;
   svg.textContent = '';
   const BASE = 214;
   // 花盆
@@ -73,6 +78,7 @@ function draw(n, grew) {
   el('ellipse', { cx: 100, cy: 213.5, rx: 40, ry: 3.2, fill: C.soil });
 
   const g = el('g', { class: 'sway' });
+  plantInfo = { g, stems: [] };
   if (n === 0) {
     el('ellipse', { cx: 100, cy: 211.5, rx: 4, ry: 2.6, fill: C.seed }, g);
     return;
@@ -97,6 +103,7 @@ function draw(n, grew) {
     stems.push({ x0: p.x, y0: p.y, cx: p.x + side * L * .55, cy: p.y - L * .15, x1, y1, w: Math.min(2.6, .9 + age / 90), b });
   }
 
+  plantInfo.stems = stems;
   // 画枝干
   stems.slice().reverse().forEach(s => el('path', {
     d: `M${s.x0} ${s.y0} Q${s.cx} ${s.cy} ${s.x1} ${s.y1}`, stroke: C.stem, 'stroke-width': s.w,
@@ -122,11 +129,16 @@ function draw(n, grew) {
       const size = (9 + rnd(seed) * 5) * grow * (si === 0 ? 1 : .92) * (1 - .25 * (j === m - 1 && m > 2));
       const rot = p.a + side * (48 + rnd(seed + .5) * 26);
       const isNew = si === 0 && j === m - 1;
-      const leaf = el('g', {}, el('g', { transform: `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${rot.toFixed(1)})` }, g));
+      const dg = el('g', {}, el('g', { transform: `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${rot.toFixed(1)})` }, g));
+      const leaf = el('g', {}, dg);
+      const col = isNew ? C.leafNew : C.leaf[Math.floor(rnd(seed + .3) * 4)];
       const body = el('path', {
         d: `M0 0 C${size * .25} ${-size * .5} ${size * .75} ${-size * .42} ${size} 0 C${size * .75} ${size * .42} ${size * .25} ${size * .5} 0 0 Z`,
-        fill: isNew ? C.leafNew : C.leaf[Math.floor(rnd(seed + .3) * 4)]
+        fill: col
       }, leaf);
+      // 蔫的时候叶尖往下垂：算出离「正下方」差多少度
+      const down = ((90 - rot) % 360 + 540) % 360 - 180;
+      droopers.push({ g: dg, body, col, down: down * (.75 + rnd(seed + .7) * .5) });
       el('path', { d: `M${size * .1} 0 L${size * .82} 0`, stroke: C.vein, 'stroke-width': .5 }, leaf);
       if (isNew) newest.push(body);
       else if (grew && j >= m - Math.ceil(grew / stems.length)) newest.push(body);
@@ -142,7 +154,9 @@ function draw(n, grew) {
     const x = s.x1, y = s.y1;
     if (k < F) {
       const r = 5.2 + rnd(k + 50) * 1.8;
-      const f = el('g', {}, el('g', { transform: `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${(rnd(k + 60) * 72).toFixed(0)})` }, g));
+      const hg = el('g', {}, el('g', { transform: `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${(rnd(k + 60) * 72).toFixed(0)})` }, g));
+      heads.push(hg);
+      const f = el('g', {}, hg);
       const col = C.petals[k % C.petals.length];
       for (let i = 0; i < 5; i++) el('ellipse', { cx: 0, cy: -r * .62, rx: r * .42, ry: r * .62, fill: col, transform: `rotate(${i * 72})` }, f);
       el('circle', { r: r * .32, fill: C.center }, f);
@@ -176,26 +190,294 @@ function fit() {
   svg.setAttribute('viewBox', `${(100 - half).toFixed(1)} ${top.toFixed(1)} ${(half * 2).toFixed(1)} ${(bottom - top).toFixed(1)}`);
 }
 
-function show(n, by, preview) {
-  const KEY = 'plant-last-n';
-  let last = null;
-  if (!preview) try { last = localStorage.getItem(KEY); localStorage.setItem(KEY, n); } catch (e) {}
-  const grew = last !== null && n > +last ? n - +last : 0;
-  draw(n, grew);
-  fit();
-  pops.forEach(([e, c]) => e.setAttribute('class', c));
-  cap.innerHTML = '';
-  cap.append('第 ');
-  const b = document.createElement('b'); b.textContent = n; cap.append(b);
-  cap.append(` 片叶子 · ${stageOf(n)}`);
-  if (by) document.title = `小盆栽 · 筑文 ${by['筑文'] || 0} · 鑫语 ${by['鑫语'] || 0}`;
-  cap.title = by ? `筑文写了 ${by['筑文'] || 0} 条，鑫语写了 ${by['鑫语'] || 0} 条` : '';
+// ================= 浇水：一段时间没人留言，叶子会蔫 =================
+// 口渴程度 0~3：一天半内有人留言 = 0（精神），之后慢慢变蔫，四天以上最蔫
+function thirstOf(last) {
+  if (!last) return 0;
+  const h = (Date.now() - Date.parse(last)) / 36e5;
+  return Math.max(0, Math.min(3, (h - 36) / 20));
+}
+function mix(a, b, t) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const A = p(a), B = p(b);
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+function applyDroop(k) {
+  droopers.forEach(d => {
+    d.g.setAttribute('transform', `rotate(${(d.down * .14 * k).toFixed(1)})`);
+    d.body.setAttribute('fill', mix(d.col, '#c2b98a', .13 * k));
+  });
+  heads.forEach(h => h.setAttribute('transform', `scale(${(1 - .07 * k).toFixed(3)})`));
+}
+let droopNow = 0, tween = 0;
+function setDroop(target, from) {
+  cancelAnimationFrame(tween);
+  if (from === undefined || Math.abs(from - target) < .05) { applyDroop(droopNow = target); return; }
+  const t0 = performance.now(), D = 2600;
+  const step = t => {
+    const u = Math.min(1, (t - t0) / D), e = 1 - Math.pow(1 - u, 3);
+    applyDroop(droopNow = from + (target - from) * e);
+    if (u < 1) tween = requestAnimationFrame(step);
+  };
+  applyDroop(from); tween = requestAnimationFrame(t => setTimeout(() => step(performance.now()), 500));
 }
 
-if (q.has('n')) show(Math.max(0, parseInt(q.get('n'), 10) || 0), null, true);
-else {
-  const load = () => fetch('count.json?t=' + Date.now(), { cache: 'no-store' })
-    .then(r => r.json()).then(d => show(d.total, d.by)).catch(() => {});
+// ================= 天气：跟北京昌平同步 =================
+// Open-Meteo 免费天气接口（不用注册），昌平区大约在 北纬 40.22、东经 116.23
+const WX_URL = 'https://api.open-meteo.com/v1/forecast?latitude=40.22&longitude=116.23&current=weather_code,is_day&timezone=Asia%2FShanghai';
+function kindOf(code, day) {
+  if (code <= 1) return day ? 'sun' : 'moon';
+  if (code === 2) return 'partly';
+  if (code === 3) return 'cloud';
+  if (code === 45 || code === 48) return 'fog';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+  if (code >= 95) return 'storm';
+  if (code >= 51) return 'rain';
+  return 'cloud';
+}
+const WX_NAME = { sun: '晴', moon: '晴夜', partly: '多云', cloud: '阴', fog: '有雾', rain: '下雨', snow: '下雪', storm: '雷雨' };
+let weather = null, isDay = true;
+
+function cloud(x, y, s, fill, parent) {
+  const c = el('g', { transform: `translate(${x} ${y}) scale(${s})` }, parent);
+  el('ellipse', { cx: 0, cy: 3, rx: 15, ry: 6, fill }, c);
+  el('circle', { cx: -6, cy: 0, r: 6.5, fill }, c);
+  el('circle', { cx: 4, cy: -2.5, r: 8.5, fill }, c);
+  el('circle', { cx: 11, cy: 2, r: 5, fill }, c);
+  return c;
+}
+function drift(e, dx, dur) {
+  el('animateTransform', { attributeName: 'transform', type: 'translate', additive: 'sum',
+    values: `0 0; ${dx} 0; 0 0`, dur: dur + 's', repeatCount: 'indefinite' }, e);
+}
+
+// 在植物后面（雨雪）和上方角落（太阳月亮云）画天气
+function drawWeather(kind, box) {
+  if (!kind) return;
+  const [vx, vy, vw, vh] = box;
+  const back = el('g', { 'pointer-events': 'none' });
+  svg.insertBefore(back, svg.firstChild);
+  const front = el('g', { 'pointer-events': 'none' });
+  const L = vx + 16, R = vx + vw - 20, T = vy + 16;
+
+  if (kind === 'sun' || kind === 'partly') {
+    const sun = el('g', { transform: `translate(${L + 2} ${T + 1})` }, back);
+    const rays = el('g', {}, sun);
+    for (let i = 0; i < 8; i++) el('path', { d: 'M0 -14.5 L0 -18', stroke: '#f6d27a', 'stroke-width': 2, 'stroke-linecap': 'round', transform: `rotate(${i * 45})` }, rays);
+    el('animateTransform', { attributeName: 'transform', type: 'rotate', from: '0', to: '360', dur: '40s', repeatCount: 'indefinite' }, rays);
+    el('circle', { r: 10.5, fill: '#f8d98a' }, sun);
+    el('circle', { r: 7.5, fill: '#fbe3a2' }, sun);
+  }
+  if (kind === 'moon') {
+    const m = el('g', { transform: `translate(${L + 2} ${T + 1})` }, back);
+    el('path', { d: 'M3 -10 A10 10 0 1 0 10 5 A8 8 0 1 1 3 -10 Z', fill: '#f3dd9a' }, m);
+    [[R - 4, T - 4, 0], [R - 22, T + 8, 1.3], [L + 30, T - 6, 2.1], [R + 2, T + 22, .7]].forEach(([x, y, d]) => {
+      const st = el('path', { d: `M${x} ${y - 2.6} L${x + .8} ${y - .8} L${x + 2.6} ${y} L${x + .8} ${y + .8} L${x} ${y + 2.6} L${x - .8} ${y + .8} L${x - 2.6} ${y} L${x - .8} ${y - .8} Z`, fill: '#f3dd9a' }, back);
+      el('animate', { attributeName: 'opacity', values: '1;.25;1', dur: '3.2s', begin: `-${d}s`, repeatCount: 'indefinite' }, st);
+    });
+  }
+  if (kind === 'partly') drift(cloud(L + 18, T + 8, .8, '#e7ecf2', back), 5, 14);
+  if (kind === 'cloud') {
+    drift(cloud(L + 4, T + 4, .85, '#e3e8ee', back), 5, 16);
+    drift(cloud(R - 6, T + 12, .7, '#d9e0e8', back), -4, 13);
+  }
+  const dark = kind === 'storm' ? '#b9c2ce' : '#cfd7e1';
+  if (kind === 'rain' || kind === 'storm' || kind === 'snow') {
+    drift(cloud(L + 4, T + 2, .9, kind === 'snow' ? '#e6ebf1' : dark, back), 4, 15);
+    drift(cloud(R - 4, T + 8, .75, kind === 'snow' ? '#dfe5ec' : dark, back), -4, 12);
+  }
+  if (kind === 'storm') {
+    const bolt = el('path', { d: `M${R - 2} ${T + 14} l-5 9 h4 l-3 8 l8 -11 h-4 l3 -6 Z`, fill: '#f6d06a', opacity: 0 }, back);
+    el('animate', { attributeName: 'opacity', values: '0;0;1;0;1;0;0', keyTimes: '0;.8;.82;.85;.87;.9;1', dur: '7s', repeatCount: 'indefinite' }, bolt);
+  }
+
+  // 雨点 / 雪花：铺满整个框，从植物后面落下
+  // 框可能比植物宽或高：算出框里实际能看到的范围，让雨雪铺满
+  const rc = svg.getBoundingClientRect();
+  const sc = rc.width && rc.height ? Math.min(rc.width / vw, rc.height / vh) : 1;
+  const visW = Math.max(vw, rc.width / sc || vw), visH = Math.max(vh, rc.height / sc || vh);
+  const x0 = vx + vw / 2 - visW / 2 - 10, spanX = visW + 40, many = visW / vw;
+  const top = vy + vh / 2 - visH / 2 - 12, bottom = vy + vh / 2 + visH / 2 + 4, H = bottom - top;
+  if (kind === 'rain' || kind === 'storm') {
+    const N = Math.round((kind === 'storm' ? 70 : 50) * many);
+    for (let i = 0; i < N; i++) {
+      const x = x0 + rnd(i + 300) * spanX, y = top + rnd(i + 400) * 10;
+      const d = el('path', { d: `M${x.toFixed(1)} ${y.toFixed(1)} l-1.5 6.5`, stroke: '#9dbfdb', 'stroke-width': 1.2, 'stroke-linecap': 'round', opacity: .8 }, back);
+      const dur = .9 + rnd(i + 500) * .5;
+      el('animateTransform', { attributeName: 'transform', type: 'translate', values: `0 0; -${(H * .24).toFixed(1)} ${H.toFixed(1)}`, dur: dur.toFixed(2) + 's', begin: `-${(rnd(i + 600) * dur).toFixed(2)}s`, repeatCount: 'indefinite' }, d);
+    }
+    // 土被淋湿了
+    svg.querySelectorAll('ellipse[fill="' + C.soil + '"]').forEach(e => e.setAttribute('fill', '#6f5444'));
+  }
+  if (kind === 'snow') {
+    for (let i = 0, N = Math.round(44 * many); i < N; i++) {
+      const x = x0 + rnd(i + 700) * spanX, y = top + rnd(i + 800) * 10;
+      const f = el('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: (1.2 + rnd(i + 900) * 1.4).toFixed(2), fill: '#d3e0ec' }, back);
+      const dur = 6 + rnd(i + 1000) * 5, w = 4 + rnd(i + 1100) * 6;
+      el('animateTransform', { attributeName: 'transform', type: 'translate', values: `0 0; ${w} ${(H * .33).toFixed(1)}; ${-w} ${(H * .66).toFixed(1)}; 0 ${H.toFixed(1)}`, dur: dur.toFixed(1) + 's', begin: `-${(rnd(i + 1200) * dur).toFixed(1)}s`, repeatCount: 'indefinite' }, f);
+    }
+    // 花盆沿上积了一点雪
+    el('path', { d: 'M56.5 213 Q58 209.2 63 209.6 Q70 208.2 78 209.4 Q90 207.8 100 209 Q112 207.6 122 209.2 Q132 208 138 209.6 Q143 209.4 143.5 213 Z', fill: '#fbfcfe', stroke: '#d6dfe9', 'stroke-width': .5 }, front);
+  }
+  if (kind === 'fog') {
+    [[T + 30, 0], [vy + vh * .45, 1], [vy + vh * .72, 2]].forEach(([y, k]) => {
+      const b = el('rect', { x: vx - 30, y: y.toFixed(1), width: vw * .8, height: 7, rx: 3.5, fill: '#dfe5ec', opacity: .55 }, k === 1 ? front : back);
+      el('animateTransform', { attributeName: 'transform', type: 'translate', values: `0 0; ${vw * .5} 0; 0 0`, dur: (18 + k * 5) + 's', repeatCount: 'indefinite' }, b);
+    });
+  }
+}
+
+// ================= 小访客：纪念日、或两个人连续几天都留言 =================
+const START = '2026-05-04';  // 在一起的日子（北京时间），和「在一起」计时器一致
+const bjDate = (t, off) => new Date(t + 8 * 36e5 + (off || 0) * 864e5).toISOString().slice(0, 10);
+function streakOf(days) {
+  if (!days) return 0;
+  const both = d => (days[d] || []).length >= 2;
+  const now = Date.now();
+  let k = both(bjDate(now)) ? 0 : -1, s = 0;
+  while (both(bjDate(now, k))) { s++; k--; }
+  return s;
+}
+function visitorsOf(days) {
+  const today = bjDate(Date.now());
+  const since = Math.round((Date.parse(today) - Date.parse(START)) / 864e5);
+  const v = { butterfly: '', bird: '' };
+  if (since > 0 && today.slice(5) === START.slice(5)) v.bird = v.butterfly = `在一起 ${today.slice(0, 4) - START.slice(0, 4)} 周年啦`;
+  else if (since > 0 && since % 100 === 0) v.bird = v.butterfly = `在一起第 ${since} 天`;
+  else if (since > 0 && today.slice(8) === START.slice(8)) v.butterfly = '又一个月纪念日';
+  const s = streakOf(days);
+  if (s >= 3 && !v.butterfly) v.butterfly = `连续 ${s} 天两个人都写了留言`;
+  if (s >= 7 && !v.bird) v.bird = `连续 ${s} 天两个人都写了留言`;
+  return v;
+}
+
+function drawButterfly(tip, box) {
+  const [vx, vy, vw, vh] = box;
+  const cx = Math.max(vx + 30, Math.min(vx + vw - 30, tip.x)), cy = Math.max(vy + 30, tip.y + 6);
+  const rx = Math.min(46, vw * .3), ry = 16;
+  const b = el('g', { 'pointer-events': 'all', style: 'cursor:default' });
+  const body = el('g', { transform: 'scale(1.25)' }, b);
+  const wing = (sx, col, d) => {
+    const w = el('g', {}, body);
+    el('path', { d: `M0 0 C${sx * 3} -9 ${sx * 11} -9 ${sx * 9} -1 C${sx * 8} 2 ${sx * 3} 1 0 0 Z`, fill: col }, w);
+    el('path', { d: `M0 .5 C${sx * 2} 6 ${sx * 8} 7 ${sx * 6} 2 C${sx * 5} 1 ${sx * 2} .6 0 .5 Z`, fill: col, opacity: .8 }, w);
+    el('animateTransform', { attributeName: 'transform', type: 'scale', values: '1 1; .25 1; 1 1', dur: '.42s', begin: d, repeatCount: 'indefinite' }, w);
+  };
+  wing(-1, '#f3b6c0', '0s'); wing(1, '#f3b6c0', '0s');
+  el('ellipse', { cx: 0, cy: 0, rx: .9, ry: 4, fill: '#8a6a55' }, body);
+  el('path', { d: 'M-.3 -3.6 Q-2 -7 -3 -7.4 M.3 -3.6 Q2 -7 3 -7.4', stroke: '#8a6a55', 'stroke-width': .45, fill: 'none' }, body);
+  el('animateMotion', {
+    path: `M${cx} ${cy} C${cx + rx} ${cy - ry * 2} ${cx + rx} ${cy + ry * 2} ${cx} ${cy} C${cx - rx} ${cy - ry * 2} ${cx - rx} ${cy + ry * 2} ${cx} ${cy} Z`,
+    dur: '16s', repeatCount: 'indefinite'
+  }, b);
+  return b;
+}
+function drawBird(spot, box) {
+  const [vx, vy, vw] = box;
+  const b = el('g', { 'pointer-events': 'all', style: 'cursor:default' });
+  const body = el('g', {}, b);
+  el('path', { d: 'M-6 -4 L-10.5 -2.4 L-9.6 -.6 Z', fill: '#7fa9c2' }, body);          // 尾巴
+  el('ellipse', { cx: 0, cy: -5, rx: 6.2, ry: 5, fill: '#9cc3d9' }, body);            // 身子
+  el('ellipse', { cx: 1.6, cy: -3.6, rx: 3.6, ry: 3, fill: '#f6efe0' }, body);         // 肚子
+  el('path', { d: 'M-3.8 -6 Q-.4 -8.2 1.4 -5.2 Q-1.4 -3.2 -3.8 -6 Z', fill: '#7fa9c2' }, body); // 翅膀
+  el('circle', { cx: 3.4, cy: -8.4, r: 3.6, fill: '#9cc3d9' }, body);                  // 头
+  el('circle', { cx: 4.6, cy: -9, r: .7, fill: '#4a4038' }, body);                     // 眼睛
+  el('circle', { cx: 5.4, cy: -7.4, r: .9, fill: '#f4b9b9', opacity: .7 }, body);      // 腮红
+  el('path', { d: 'M6.6 -8.8 L8.8 -8.2 L6.6 -7.4 Z', fill: '#f0b45a' }, body);         // 嘴
+  el('path', { d: 'M-.6 -.4 L-.6 .6 M1.4 -.4 L1.4 .6', stroke: '#c48f76', 'stroke-width': .6 }, body);
+  // 小跳一下 + 歪歪头
+  el('animateTransform', { attributeName: 'transform', type: 'translate', values: '0 0; 0 0; 0 -1.6; 0 0; 0 0', keyTimes: '0;.7;.76;.82;1', dur: '4s', repeatCount: 'indefinite' }, body);
+  // 从右上方飞进来，落在树枝上
+  const sx = vx + vw + 20, sy = vy - 10;
+  el('animateMotion', { path: `M${sx} ${sy} Q${(spot.x + sx) / 2} ${spot.y - 30} ${spot.x} ${spot.y}`, dur: '2.6s', fill: 'freeze' }, b);
+  b.setAttribute('transform', '');
+  return b;
+}
+function drawVisitors(v, box) {
+  if (!plantInfo || !plantInfo.stems.length) return;
+  const st = plantInfo.stems;
+  if (v.bird) {
+    // 挑一根朝右、比较靠中间的侧枝落脚
+    const right = st.slice(1).filter(s => s.x1 > s.x0);
+    const s = right.length ? right[Math.floor(right.length / 2)] : st[0];
+    const p = quad(s, right.length ? .62 : .7);
+    const b = drawBird({ x: p.x, y: p.y + .6 }, box);
+    plantInfo.g.appendChild(b);  // 跟着植物一起轻轻摇
+    el('title', {}, b).textContent = '🐦 ' + v.bird;
+  }
+  if (v.butterfly) {
+    const tip = st[0];
+    const b = drawButterfly({ x: tip.x1, y: tip.y1 }, box);
+    el('title', {}, b).textContent = '🦋 ' + v.butterfly;
+  }
+}
+
+// ================= 把所有东西画出来 =================
+const KEY = 'plant-last-n', DKEY = 'plant-last-thirst';
+let data = { n: 0, by: null, last: '', days: null, preview: false }, firstShow = true;
+
+function render(grew) {
+  const d = data;
+  const forceT = q.has('thirst') ? Math.max(0, Math.min(3, +q.get('thirst') || 0)) : null;
+  const thirst = forceT !== null ? forceT : thirstOf(d.last);
+  draw(d.n, grew);
+  // 先按「精神」的样子裁剪画面，再让叶子垂下来
+  applyDroop(0);
+  fit();
+  let box = svg.getAttribute('viewBox').split(' ').map(Number);
+  const wk = q.get('weather') === '0' ? null : (q.get('weather') || weather);
+  if (wk) { box = [box[0], box[1] - 26, box[2], box[3] + 26]; svg.setAttribute('viewBox', box.map(v => v.toFixed(1)).join(' ')); }
+  drawWeather(wk, box);
+  const qv = q.get('visitor');
+  const vis = qv ? { butterfly: /butterfly|both/.test(qv) ? '预览' : '', bird: /bird|both/.test(qv) ? '预览' : '' } : visitorsOf(d.days);
+  drawVisitors(vis, box);
+  pops.forEach(([e, c]) => e.setAttribute('class', c));
+
+  // 刚有人留言、叶子从蔫变精神时，放一段「抬头」动画
+  let prev;
+  if (!d.preview) try { prev = localStorage.getItem(DKEY); localStorage.setItem(DKEY, thirst.toFixed(2)); } catch (e) {}
+  const from = firstShow ? (prev !== null && prev !== undefined && +prev > thirst + .3 ? +prev : undefined) : (droopNow > thirst + .3 ? droopNow : undefined);
+  setDroop(thirst, from);
+  firstShow = false;
+
+  cap.innerHTML = '';
+  cap.append('第 ');
+  const b = document.createElement('b'); b.textContent = d.n; cap.append(b);
+  cap.append(` 片叶子 · ${thirst >= 1.5 ? '有点渴了' : stageOf(d.n)}`);
+  const tip = [];
+  if (d.by) tip.push(`筑文写了 ${d.by['筑文'] || 0} 条，鑫语写了 ${d.by['鑫语'] || 0} 条`);
+  if (d.last) {
+    const h = (Date.now() - Date.parse(d.last)) / 36e5;
+    tip.push('上一条留言：' + (h < 1 ? '刚刚' : h < 48 ? Math.round(h) + ' 小时前' : Math.round(h / 24) + ' 天前'));
+  }
+  if (wk && WX_NAME[wk]) tip.push('昌平现在' + WX_NAME[wk]);
+  cap.title = tip.join('\n');
+  if (d.by) document.title = `小盆栽 · 筑文 ${d.by['筑文'] || 0} · 鑫语 ${d.by['鑫语'] || 0}`;
+}
+
+function show(n, by, preview, last, days) {
+  let lastN = null;
+  if (!preview) try { lastN = localStorage.getItem(KEY); localStorage.setItem(KEY, n); } catch (e) {}
+  const grew = lastN !== null && n > +lastN ? n - +lastN : 0;
+  data = { n, by, last: last || '', days: days || null, preview };
+  render(grew);
+}
+
+function loadWeather() {
+  if (q.has('weather')) return Promise.resolve();
+  return fetch(WX_URL, { cache: 'no-store' }).then(r => r.json()).then(w => {
+    const k = kindOf(w.current.weather_code, w.current.is_day);
+    if (k !== weather) { weather = k; return true; }
+  }).catch(() => {});
+}
+
+if (q.has('n')) {
+  loadWeather().then(() => show(Math.max(0, parseInt(q.get('n'), 10) || 0), null, true));
+} else {
+  const load = () => Promise.all([
+    fetch('count.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).catch(() => null),
+    loadWeather()
+  ]).then(([d]) => { if (d) show(d.total, d.by, false, d.last, d.days); });
   load(); setInterval(load, 30 * 60 * 1000);
 }
 </script>
