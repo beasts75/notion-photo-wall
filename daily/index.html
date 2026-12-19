@@ -29,9 +29,27 @@
   .r .ans.wait { color: #c9c2b9; font-size: .88em; }
   #same { height: 1.2em; font-size: .85em; letter-spacing: .12em; color: #c2416b; opacity: 0; transition: opacity .4s; }
   #same.on { opacity: 1; }
-  #write { position: fixed; left: 10px; bottom: 7px; font-size: .85em; letter-spacing: .12em; color: #b5afa7; text-decoration: none;
-    border: 1px solid #e6dfd6; background: rgba(255,255,255,.75); border-radius: 999px; padding: .22em .85em; display: none; }
-  #write:hover { color: #c2416b; border-color: #f5c2d1; }
+  #bar { position: fixed; left: 10px; bottom: 7px; z-index: 35; display: flex; gap: .5em; }
+  #bar a, #bar button { font-size: .85em; letter-spacing: .12em; color: #b5afa7; text-decoration: none; cursor: pointer;
+    border: 1px solid #e6dfd6; background: rgba(255,255,255,.75); border-radius: 999px; padding: .22em .85em; }
+  #bar a:hover, #bar button:hover { color: #c2416b; border-color: #f5c2d1; }
+  #write { display: none; }
+
+  /* ===== 历史 ===== */
+  #hist { position: absolute; inset: 0; display: none; overflow-y: auto; padding: 2.2em 1.2em 2.8em; box-sizing: border-box; }
+  #hist.on { display: block; }
+  #wrap.off { display: none; }
+  #list { max-width: 36em; margin: 0 auto; display: flex; flex-direction: column; gap: .9em; }
+  .h { border-bottom: 1px solid #efe9e2; padding-bottom: .8em; }
+  .h .d { font-size: .78em; letter-spacing: .14em; color: #b5afa7; display: flex; gap: .8em; align-items: baseline; }
+  .h .d a { color: #b5afa7; text-decoration: none; margin-left: auto; }
+  .h .d a:hover { color: #c2416b; }
+  .h .t { font-size: 1.08em; color: #6f6a64; letter-spacing: .08em; margin: .25em 0 .35em; }
+  .h .a { display: flex; gap: 1.6em; flex-wrap: wrap; font-size: .92em; }
+  .h .a b { font-weight: normal; color: #b5afa7; font-size: .85em; letter-spacing: .14em; margin-right: .5em; }
+  .h .a .no { color: #cfc8bf; }
+  .h .a .heart { color: #c2416b; }
+  #empty { text-align: center; color: #c9c2b9; letter-spacing: .12em; margin-top: 3em; }
   #pick { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; gap: .6em;
     background: rgba(255,255,255,.88); font-size: 1.1em; }
   #pick button { border: 1px solid #e6dfd6; background: #fff; border-radius: 999px; padding: .3em 1.1em; cursor: pointer; }
@@ -47,7 +65,8 @@
   <div id="res"></div>
   <div id="same">一样 ♥</div>
 </div>
-<a id="write" target="_blank" rel="noopener">写几句 ›</a>
+<div id="hist"><div id="list"></div></div>
+<div id="bar"><a id="write" target="_blank" rel="noopener">写几句 ›</a><button id="flip">历史</button></div>
 <div id="pick">你是谁？<button data-w="zhuwen">筑文</button><button data-w="xinyu">鑫语</button></div>
 <div id="toast"></div>
 
@@ -58,6 +77,7 @@
 // 题库在 questions.json：order 是打乱后的出题顺序，从 start 那天开始一天一题，出完一轮从头再来。
 // 选择存在免注册的计数服务 abacus（和心情打卡同一个），每人每天一个计数，只存数字：
 //   计数减 1 再除以（选项数 + 1）的余数 = 选了第几个，最后一个是「自定义」。
+// 「历史」：以前每天的题和两人的选择。存档在 history.json（GitHub 每 3 小时从计数服务抄一次），最近几天直接实时读。
 // 「写几句」链接到 Notion「每日一题」表里当天那一行（GitHub 每天自动建好，网址在 pages.json），两人在那里评论。
 const API = 'https://abacus.jasoncameron.dev', NS = 'zwxy-daily-h3v8p5';
 const WHO = ['zhuwen', 'xinyu'], NAME = { zhuwen: '筑文', xinyu: '鑫语' };
@@ -160,14 +180,66 @@ async function refresh() {
   render();
 }
 
+let links = {};
 async function loadLink() {
   const a = $('write');
   try {
-    const r = await fetch('pages.json?t=' + Date.now()); const j = await r.json();
+    const r = await fetch('pages.json?t=' + Date.now()); const j = await r.json(); links = j;
     const u = j[`${day[0]}-${pad(day[1])}-${pad(day[2])}`];
     if (u) { a.href = u; a.style.display = 'block'; } else a.style.display = 'none';
   } catch (e) { a.style.display = 'none'; }
 }
+
+// ===== 历史 =====
+const qOf = iso => { const idx = Math.round((Date.parse(iso + 'T00:00:00Z') - Date.parse(bank.start + 'T00:00:00Z')) / 864e5), n = bank.order.length;
+  return bank.questions[bank.order[((idx % n) + n) % n]]; };
+let archive = null;
+async function showHist() {
+  const list = $('list');
+  if (!archive) { try { archive = await (await fetch('history.json?t=' + Date.now())).json(); } catch (e) { archive = {}; } }
+  // 最近 4 天实时读（今天不算，今天在主页面上）
+  const t = Date.UTC(day[0], day[1] - 1, day[2]), days = [];
+  for (let i = 1; i <= 4; i++) { const iso = new Date(t - i * 864e5).toISOString().slice(0, 10); if (iso >= bank.start) days.push(iso); }
+  await Promise.all(days.flatMap(iso => WHO.map(async w => {
+    const qq = qOf(iso), nn = qq.opts.length + 1;
+    try { const r = await fetch(`${API}/get/${NS}/q-${iso.replace(/-/g, '')}-${w}?t=${Date.now()}`);
+      if (r.ok) { const v = (await r.json()).value; if (v > 0) (archive[iso] ||= {})[w] = (v - 1) % nn; } } catch (e) {}
+  })));
+  const todayIso = `${day[0]}-${pad(day[1])}-${pad(day[2])}`;
+  const all = new Set(Object.keys(archive).concat(Object.keys(links)));
+  const isos = [...all].filter(d => d < todayIso && d >= bank.start).sort().reverse();
+  list.innerHTML = '';
+  if (!isos.length) { list.innerHTML = '<div id="empty">还没有以前的题，明天再来看看</div>'; return; }
+  for (const iso of isos) {
+    const qq = qOf(iso), rec = archive[iso] || {}, [, m, d] = iso.split('-').map(Number);
+    const lab = i => i === undefined ? null : i < qq.opts.length ? qq.opts[i] : '自定义';
+    const el = document.createElement('div'); el.className = 'h';
+    el.innerHTML = `<div class="d"><span></span><span></span></div><div class="t"></div><div class="a"></div>`;
+    el.querySelector('.d span').textContent = `${m}月${d}日`;
+    el.querySelectorAll('.d span')[1].textContent = qq.cat;
+    if (links[iso]) { const a = document.createElement('a'); a.href = links[iso]; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '评论 ›'; el.querySelector('.d').appendChild(a); }
+    el.querySelector('.t').textContent = qq.q;
+    const box = el.querySelector('.a');
+    for (const w of WHO) {
+      const s = document.createElement('span'), v = lab(rec[w]);
+      s.innerHTML = '<b></b><i></i>'; s.querySelector('b').textContent = NAME[w];
+      const i = s.querySelector('i'); i.style.fontStyle = 'normal'; i.textContent = v || '没选'; if (!v) i.className = 'no';
+      box.appendChild(s);
+    }
+    if (rec.zhuwen !== undefined && rec.zhuwen === rec.xinyu && rec.zhuwen < qq.opts.length) {
+      const h = document.createElement('span'); h.className = 'heart'; h.textContent = '一样 ♥'; box.appendChild(h);
+    }
+    list.appendChild(el);
+  }
+}
+let histOn = false;
+$('flip').onclick = async () => {
+  histOn = !histOn;
+  $('flip').textContent = histOn ? '今天' : '历史';
+  $('wrap').classList.toggle('off', histOn); $('top').style.display = histOn ? 'none' : '';
+  $('hist').classList.toggle('on', histOn);
+  if (histOn) { $('list').innerHTML = '<div id="empty">读取中…</div>'; await showHist(); }
+};
 
 (async () => {
   bank = await (await fetch('questions.json?t=' + Date.now())).json();
