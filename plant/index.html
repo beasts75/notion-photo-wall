@@ -14,6 +14,10 @@
   #cap { flex: 0 0 auto; color: #9a958e; font-size: max(11px, min(3.4vw, 5vh)); letter-spacing: .12em;
     padding: .15em 0 .25em; white-space: nowrap; }
   #cap b { color: #7d8f6a; font-weight: 400; }
+  #relay { flex: 0 0 auto; color: #b3aca3; font-size: max(10px, min(2.6vw, 3.8vh)); letter-spacing: .14em;
+    padding: 0 0 .5em; margin-top: -.1em; white-space: nowrap; }
+  #relay b { color: #c98f9b; font-weight: 400; }
+  #relay:empty { display: none; }
   .sway { transform-origin: 100px 214px; animation: sway 7s ease-in-out infinite; }
   @keyframes sway { 0%,100% { transform: rotate(-1.1deg); } 50% { transform: rotate(1.1deg); } }
   .pop { transform-box: fill-box; transform-origin: 0 50%; animation: pop 1.4s cubic-bezier(.3,1.6,.5,1) both; }
@@ -25,6 +29,7 @@
 <body>
 <div id="wrap"><svg id="svg" viewBox="0 0 200 262" preserveAspectRatio="xMidYMid meet" aria-label="小盆栽"></svg></div>
 <div id="cap"></div>
+<div id="relay"></div>
 <script>
 // 网址参数（可选）：
 //   ?label=0   不显示下面那行小字
@@ -33,11 +38,13 @@
 //   ?weather=0 不显示天气
 //   ?days=5      预览「最后一条留言是 5 天前」的样子（1.5 天起蔫，3 天枯黄，7 天掉光，15 天枯死）
 //   ?visitor=butterfly|bird|both  预览小访客
+//   ?streak=5    预览接力了 5 天的样子
 const q = new URLSearchParams(location.search);
 const NS = 'http://www.w3.org/2000/svg';
 const svg = document.getElementById('svg');
 const cap = document.getElementById('cap');
-if (q.get('label') === '0') cap.style.display = 'none';
+const relay = document.getElementById('relay');
+if (q.get('label') === '0') cap.style.display = relay.style.display = 'none';
 
 const C = {
   pot: '#d9a58b', potDark: '#c48f76', rim: '#e6b9a2', soil: '#8a6a55',
@@ -380,14 +387,13 @@ function streakOf(times) {
   if (!times) return 0;
   return chainOf([].concat(...Object.values(times)));
 }
-function visitorsOf(times) {
+function visitorsOf(s) {
   const today = bjDate(Date.now());
   const since = Math.round((Date.parse(today) - Date.parse(START)) / 864e5);
   const v = { butterfly: '', bird: '' };
   if (since > 0 && today.slice(5) === START.slice(5)) v.bird = v.butterfly = `在一起 ${today.slice(0, 4) - START.slice(0, 4)} 周年啦`;
   else if (since > 0 && since % 100 === 0) v.bird = v.butterfly = `在一起第 ${since} 天`;
   else if (since > 0 && today.slice(8) === START.slice(8)) v.butterfly = '又一个月纪念日';
-  const s = streakOf(times);
   if (s >= 3 && !v.butterfly) v.butterfly = `你们已经接力留言 ${s} 天了`;
   if (s >= 7 && !v.bird) v.bird = `你们已经接力留言 ${s} 天了`;
   return v;
@@ -471,9 +477,10 @@ function render(grew) {
   if (wk) { box = [box[0], box[1] - 26, box[2], box[3] + 26]; svg.setAttribute('viewBox', box.map(v => v.toFixed(1)).join(' ')); }
   drawWeather(wk, box);
   const qv = q.get('visitor');
+  const streak = q.has('streak') ? Math.max(0, parseInt(q.get('streak'), 10) || 0) : streakOf(d.times);
   // 叶子都快掉光了，小访客就不来了
   const vis = qv ? { butterfly: /butterfly|both/.test(qv) ? '预览' : '', bird: /bird|both/.test(qv) ? '预览' : '' }
-    : dry < 1.5 ? visitorsOf(d.times) : {};
+    : dry < 1.5 ? visitorsOf(streak) : {};
   drawVisitors(vis, box);
   pops.forEach(([e, c]) => e.setAttribute('class', c));
 
@@ -497,6 +504,14 @@ function render(grew) {
   }
   if (wk && WX_NAME[wk]) tip.push('昌平现在' + WX_NAME[wk]);
   cap.title = tip.join('\n');
+
+  // 第二行小字：接力了几天，还差几天来蝴蝶 / 小鸟
+  relay.innerHTML = '';
+  if (streak >= 1 && dry < 2) {
+    relay.append('接力第 ');
+    const r = document.createElement('b'); r.textContent = streak; relay.append(r);
+    relay.append(' 天' + (streak < 3 ? ` · 再 ${3 - streak} 天蝴蝶来` : streak < 7 ? ` · 再 ${7 - streak} 天小鸟来` : ''));
+  }
   if (d.by) document.title = `小盆栽 · 筑文 ${d.by['筑文'] || 0} · 鑫语 ${d.by['鑫语'] || 0}`;
 }
 
