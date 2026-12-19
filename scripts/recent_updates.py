@@ -14,7 +14,7 @@ PASSWORD = os.environ.get("RECENT_PASSWORD", "")
 MSG_DS = "3c869245-4acf-80b6-9bab-000b0e74dbf4"  # 留言箱
 NAMES = ("鑫语", "筑文")
 DAYS = 14             # 只看最近两周
-PER_PERSON = 60       # 每人最多列多少条
+PER_PERSON = 100      # 每人最多列多少条
 VERSION = "2025-09-03"
 OUT = os.path.join(os.path.dirname(__file__), "..", "recent", "data.json")
 
@@ -131,8 +131,10 @@ def block_text(b):
     return ""
 
 
-def recent_blocks(block_id, depth=0, budget=[0]):
-    """页面里最近两周改过的段落（往下最多看两层，避免太慢）。"""
+def recent_blocks(block_id, depth=0, budget=None):
+    """页面里最近两周改过的段落。
+    注意：改了折叠块、分栏、标注里面的字，外面那一层的修改时间不会变，所以不管外层有没有改都要往里看。"""
+    if budget is None: budget = [0]  # 每个页面单独计数，一页最多读 80 次，避免太慢
     out, cursor = [], None
     while True:
         q = f"blocks/{block_id}/children?page_size=100" + (f"&start_cursor={cursor}" if cursor else "")
@@ -146,9 +148,9 @@ def recent_blocks(block_id, depth=0, budget=[0]):
                 txt = block_text(b)
                 if txt and who(b.get("last_edited_by")):
                     out.append((b["last_edited_time"], who(b["last_edited_by"]), txt))
-                if b.get("has_children") and depth < 2 and b["type"] not in ("child_page", "child_database") and budget[0] < 400:
-                    out += recent_blocks(b["id"], depth + 1, budget)
-        if not d.get("has_more"): return out
+            if b.get("has_children") and depth < 5 and b["type"] not in ("child_page", "child_database") and budget[0] < 80:
+                out += recent_blocks(b["id"], depth + 1, budget)
+        if not d.get("has_more") or budget[0] >= 80: return out
         cursor = d["next_cursor"]
 
 
