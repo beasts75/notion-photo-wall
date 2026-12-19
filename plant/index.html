@@ -363,24 +363,32 @@ function drawWeather(kind, box) {
 // ================= 小访客：纪念日、或两个人连续几天都留言 =================
 const START = '2026-05-04';  // 在一起的日子（北京时间），和「在一起」计时器一致
 const bjDate = (t, off) => new Date(t + 8 * 36e5 + (off || 0) * 864e5).toISOString().slice(0, 10);
-function streakOf(days) {
-  if (!days) return 0;
-  const both = d => (days[d] || []).length >= 2;
-  const now = Date.now();
-  let k = both(bjDate(now)) ? 0 : -1, s = 0;
-  while (both(bjDate(now, k))) { s++; k--; }
-  return s;
+// 「连续」不按日历天算（两人有时差）：同一个人前后两条留言隔得不超过 24 小时就算连上。
+// 连上的这一串里，每隔 12 小时以上的一条算「一天」；最后一条离现在超过 30 小时就算断了
+// （多给 6 小时，是因为留言要过几个小时才会同步过来）。两个人各算各的，取少的那个。
+function chainOf(list) {
+  const t = (list || []).map(Date.parse).filter(x => x).sort((a, b) => a - b);
+  if (!t.length || Date.now() - t[t.length - 1] > 30 * 36e5) return 0;
+  let i = t.length - 1;
+  while (i > 0 && t[i] - t[i - 1] <= 24 * 36e5) i--;
+  let n = 1, ref = t[i];
+  for (let k = i + 1; k < t.length; k++) if (t[k] - ref >= 12 * 36e5) { n++; ref = t[k]; }
+  return n;
 }
-function visitorsOf(days) {
+function streakOf(times) {
+  if (!times) return 0;
+  return Math.min(chainOf(times['筑文']), chainOf(times['鑫语']));
+}
+function visitorsOf(times) {
   const today = bjDate(Date.now());
   const since = Math.round((Date.parse(today) - Date.parse(START)) / 864e5);
   const v = { butterfly: '', bird: '' };
   if (since > 0 && today.slice(5) === START.slice(5)) v.bird = v.butterfly = `在一起 ${today.slice(0, 4) - START.slice(0, 4)} 周年啦`;
   else if (since > 0 && since % 100 === 0) v.bird = v.butterfly = `在一起第 ${since} 天`;
   else if (since > 0 && today.slice(8) === START.slice(8)) v.butterfly = '又一个月纪念日';
-  const s = streakOf(days);
-  if (s >= 3 && !v.butterfly) v.butterfly = `连续 ${s} 天两个人都写了留言`;
-  if (s >= 7 && !v.bird) v.bird = `连续 ${s} 天两个人都写了留言`;
+  const s = streakOf(times);
+  if (s >= 3 && !v.butterfly) v.butterfly = `两个人已经连续 ${s} 天都在留言了`;
+  if (s >= 7 && !v.bird) v.bird = `两个人已经连续 ${s} 天都在留言了`;
   return v;
 }
 
@@ -447,7 +455,7 @@ function drawVisitors(v, box) {
 
 // ================= 把所有东西画出来 =================
 const KEY = 'plant-last-n', DKEY = 'plant-last-dry';
-let data = { n: 0, by: null, last: '', days: null, preview: false }, firstShow = true;
+let data = { n: 0, by: null, last: '', times: null, preview: false }, firstShow = true;
 
 function render(grew) {
   const d = data;
@@ -464,7 +472,7 @@ function render(grew) {
   const qv = q.get('visitor');
   // 叶子都快掉光了，小访客就不来了
   const vis = qv ? { butterfly: /butterfly|both/.test(qv) ? '预览' : '', bird: /bird|both/.test(qv) ? '预览' : '' }
-    : dry < 1.5 ? visitorsOf(d.days) : {};
+    : dry < 1.5 ? visitorsOf(d.times) : {};
   drawVisitors(vis, box);
   pops.forEach(([e, c]) => e.setAttribute('class', c));
 
@@ -491,11 +499,11 @@ function render(grew) {
   if (d.by) document.title = `小盆栽 · 筑文 ${d.by['筑文'] || 0} · 鑫语 ${d.by['鑫语'] || 0}`;
 }
 
-function show(n, by, preview, last, days) {
+function show(n, by, preview, last, times) {
   let lastN = null;
   if (!preview) try { lastN = localStorage.getItem(KEY); localStorage.setItem(KEY, n); } catch (e) {}
   const grew = lastN !== null && n > +lastN ? n - +lastN : 0;
-  data = { n, by, last: last || '', days: days || null, preview };
+  data = { n, by, last: last || '', times: times || null, preview };
   render(grew);
 }
 
@@ -513,7 +521,7 @@ if (q.has('n')) {
   const load = () => Promise.all([
     fetch('count.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).catch(() => null),
     loadWeather()
-  ]).then(([d]) => { if (d) show(d.total, d.by, false, d.last, d.days); });
+  ]).then(([d]) => { if (d) show(d.total, d.by, false, d.last, d.times); });
   load(); setInterval(load, 30 * 60 * 1000);
 }
 </script>
