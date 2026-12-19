@@ -18,6 +18,7 @@ BJ = timezone(timedelta(hours=8))
 HERE = os.path.join(os.path.dirname(__file__), "..", "daily")
 BANK = json.load(open(os.path.join(HERE, "questions.json"), encoding="utf-8"))
 OUT = os.path.join(HERE, "pages.json")
+HIST = os.path.join(HERE, "history.json")   # 每天两人选了第几个，网页的「历史」读这个
 
 if not TOKEN:
     print("还没设置 NOTION_TOKEN，跳过。"); sys.exit(0)
@@ -45,19 +46,19 @@ def question(day):
 
 
 def choice(day, who, q):
-    """从计数服务读某人某天的选择，返回选项文字；没选返回空字符串。"""
+    """从计数服务读某人某天的选择，返回（选项编号, 选项文字）；没选返回 (-1, "")。"""
     url = f"https://abacus.jasoncameron.dev/get/{NS}/q-{day:%Y%m%d}-{who}"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "daily-question"}), timeout=20) as r:
             v = json.load(r)["value"]
     except urllib.error.HTTPError as e:
         if e.code != 404: print("读取失败", day, who, e)
-        return ""
+        return -1, ""
     except Exception as e:
-        print("读取失败", day, who, e); return ""
-    if v <= 0: return ""
+        print("读取失败", day, who, e); return -1, ""
+    if v <= 0: return -1, ""
     i = (v - 1) % (len(q["opts"]) + 1)
-    return q["opts"][i] if i < len(q["opts"]) else "自定义（见评论）"
+    return i, (q["opts"][i] if i < len(q["opts"]) else "自定义（见评论）")
 
 
 def text(s):
@@ -74,11 +75,21 @@ try:
 except Exception:
     pass
 
+history = {}
+try:
+    history = json.load(open(HIST, encoding="utf-8"))
+except Exception:
+    pass
+
 today = datetime.now(BJ).date()
-for day in [today - timedelta(days=d) for d in (2, 1, 0)] + [today + timedelta(days=1)]:
+for day in [today - timedelta(days=d) for d in (3, 2, 1, 0)] + [today + timedelta(days=1)]:
     q, iso = question(day), day.isoformat()
     found = notion("POST", f"data_sources/{DS}/query",
                    {"filter": {"property": "日期", "date": {"equals": iso}}, "page_size": 5}).get("results", [])
+    if day <= today:   # 先存选择记录：就算 Notion 出问题也不丢
+        for who in WHO:
+            i, _ = choice(day, who, q)
+            if i >= 0: history.setdefault(iso, {})[who] = i
     if found:
         page = found[0]
     elif day >= today:
@@ -101,15 +112,16 @@ for day in [today - timedelta(days=d) for d in (2, 1, 0)] + [today + timedelta(d
         props = page.get("properties", {})
         upd = {}
         for who, col in WHO.items():
-            c = choice(day, who, q)
+            c = choice(day, who, q)[1]
             if c and c != plain(props.get(col)):
                 upd[col] = {"rich_text": text(c)}
         if upd:
             notion("PATCH", f"pages/{page['id']}", {"properties": upd})
             print("更新选择", iso, {k: v["rich_text"][0]["text"]["content"] for k, v in upd.items()})
 
-# 只留最近 30 天
-pages = dict(sorted(pages.items())[-30:])
+with open(HIST, "w", encoding="utf-8") as f:
+    json.dump(dict(sorted(history.items())), f, ensure_ascii=False, separators=(",", ":")); f.write("\n")
+pages = dict(sorted(pages.items()))
 with open(OUT, "w", encoding="utf-8") as f:
     json.dump(pages, f, ensure_ascii=False, indent=0); f.write("\n")
 print("pages.json：", len(pages), "天")
