@@ -45,9 +45,10 @@ def count(url, version):
                 if who: times.setdefault(who, []).append(t[:16] + "Z")
                 else: pending.append((uid, t[:16] + "Z"))
         if not d.get("has_more"):
-            # 忘了选「发起人」的留言：按是谁新建的，归到那个人名下（只用于算连续，不改总数）
+            # 忘了选「发起人」的留言：按是谁新建的，归到那个人名下（只用于算连续，不改总数）；认不出来的放「未填」
             for uid, t in pending:
-                if len(people.get(uid, ())) == 1: times.setdefault(next(iter(people[uid])), []).append(t)
+                ws = people.get(uid, ())
+                times.setdefault(next(iter(ws)) if len(ws) == 1 else "未填", []).append(t)
             return total, by, last, times
         cursor = d["next_cursor"]
 
