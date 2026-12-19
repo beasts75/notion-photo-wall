@@ -64,6 +64,12 @@ def short(s, n=90):
     return s if len(s) <= n else s[:n] + "…"
 
 
+def full(parts, n=800):
+    """点开后展开看的完整内容（保留换行，太长截断）。"""
+    s = "\n".join(p.strip() for p in parts if p and p.strip())
+    return s if len(s) <= n else s[:n] + "…"
+
+
 # ---------- 1. 认人：用留言箱里「发起人」和「是谁新建的」对上号 ----------
 people = {}
 cursor = None
@@ -185,36 +191,40 @@ for pg in pages:
     if ds == MSG_DS:
         # 留言箱：新留言算一条；之后补写的正文另算；只勾「已读/已回复」不算
         sender = ((pg["properties"].get("发起人") or {}).get("select") or {}).get("name") or creator
-        if new and sender in items:
-            items[sender].append({"t": stamp(pg["created_time"]), "kind": "msg", "icon": "🥑", "page": "留言箱", "sn": short(title), "url": url})
         # 正文里新建后半小时以内写的算这条留言本身，之后写的算「补充」（也可能是对方在里面回复）
         later = (datetime.fromisoformat(pg["created_time"].replace("Z", "+00:00")) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M")
-        for t, w, txt in recent_blocks(pg["id"]):
+        blocks = recent_blocks(pg["id"])
+        if new and sender in items:
+            body = [txt for t, w, txt in blocks if t < later]
+            items[sender].append({"t": stamp(pg["created_time"]), "kind": "msg", "icon": "🥑", "page": "留言箱", "sn": short(title), "full": full([title] + body), "url": url})
+        for t, w, txt in blocks:
             if w in items and t >= later:
-                items[w].append({"t": stamp(t), "kind": "add" if w == sender else "reply", "icon": "🥑", "page": "留言箱 · " + short(title, 24), "sn": short(txt), "url": url})
+                items[w].append({"t": stamp(t), "kind": "add" if w == sender else "reply", "icon": "🥑", "page": "留言箱 · " + short(title, 24), "sn": short(txt), "full": full([txt]), "url": url})
         for t, w, txt in recent_comments(pg["id"]):
-            items[w].append({"t": stamp(t), "kind": "cmt", "icon": "🥑", "page": "留言箱 · " + short(title, 24), "sn": short(txt), "url": url})
+            items[w].append({"t": stamp(t), "kind": "cmt", "icon": "🥑", "page": "留言箱 · " + short(title, 24), "sn": short(txt), "full": full([txt]), "url": url})
         continue
 
-    edits = {}
-    for t, w, txt in recent_blocks(pg["id"]):
+    edits, edits_order = {}, {}
+    for t, w, txt in recent_blocks(pg["id"]):  # 按页面里从上到下的顺序
         edits.setdefault(w, []).append((t, txt))
+        edits_order.setdefault(w, []).append((t, txt))
     if new and creator in items:
-        first = sorted(edits.pop(creator, []))
+        mine_parts = edits.pop(creator, [])
+        first = sorted(mine_parts)
         sn = " / ".join(x[1] for x in first[:2]) or "新建了一条"
         last_t = max([pg["created_time"]] + [x[0] for x in first])
-        items[creator].append({"t": stamp(last_t), "kind": "new", "icon": icon, "page": label, "sn": short(sn), "url": url})
+        items[creator].append({"t": stamp(last_t), "kind": "new", "icon": icon, "page": label, "sn": short(sn), "full": full([x[1] for x in mine_parts]), "url": url})
     for w, lst in edits.items():
         if w not in items: continue
         lst.sort(reverse=True)
         items[w].append({"t": stamp(lst[0][0]), "kind": "edit", "icon": icon, "page": label,
-                         "sn": short(" / ".join(x[1] for x in lst[:2])), "url": url})
+                         "sn": short(" / ".join(x[1] for x in lst[:2])), "full": full([x[1] for x in edits_order[w]]), "url": url})
     editor = who(pg.get("last_edited_by"))
     if ds and editor in items and not (new and editor == creator) and editor not in edits:
         # 数据库里的一行，只改了评分、状态这类栏目
         items[editor].append({"t": stamp(pg["last_edited_time"]), "kind": "edit", "icon": icon, "page": label, "sn": "更新了信息", "url": url})
     for t, w, txt in recent_comments(pg["id"]):
-        items[w].append({"t": stamp(t), "kind": "cmt", "icon": icon, "page": label, "sn": short(txt), "url": url})
+        items[w].append({"t": stamp(t), "kind": "cmt", "icon": icon, "page": label, "sn": short(txt), "full": full([txt]), "url": url})
 
 for n in items:
     items[n] = sorted(items[n], key=lambda x: x["t"], reverse=True)[:PER_PERSON]

@@ -21,8 +21,13 @@
   #all:hover { color: #c2416b; }
   #list { overflow-y: auto; flex: 1; scrollbar-width: thin; }
   .day { font-size: 11px; letter-spacing: .2em; color: #b5afa7; margin: 10px 0 4px 2px; }
-  a.it { display: flex; gap: 10px; align-items: flex-start; padding: 7px 8px 7px 14px; border-radius: 10px; text-decoration: none; color: inherit; position: relative; }
-  a.it:hover { background: rgba(150,140,130,.07); }
+  .it { cursor: pointer; }
+  .it.open { background: rgba(150,140,130,.07); }
+  .it.open .sn { display: block; -webkit-line-clamp: unset; white-space: pre-wrap; color: #5f5a55; user-select: text; }
+  a.go { display: inline-block; margin-top: 6px; font-size: 12px; color: #c2416b; text-decoration: none; letter-spacing: .06em; }
+  a.go:hover { text-decoration: underline; }
+  .it { display: flex; gap: 10px; align-items: flex-start; padding: 7px 8px 7px 14px; border-radius: 10px; text-decoration: none; color: inherit; position: relative; }
+  .it:hover { background: rgba(150,140,130,.07); }
   .ic { width: 28px; height: 28px; flex: none; border-radius: 8px; background: rgba(150,140,130,.09); display: flex; align-items: center; justify-content: center; font-size: 15px; }
   .tx { flex: 1; min-width: 0; }
   .t1 { display: flex; gap: 6px; align-items: baseline; }
@@ -71,7 +76,7 @@ let DATA = null, UPDATED = "";
 // ?demo=1 只用来看样子，内容是编的
 const DEMO = {
   "鑫语": [
-    { t: "2026-12-18T10:44Z", kind: "msg", icon: "🥑", page: "留言箱", sn: "今天在图书馆坐了一下午，窗外一直在下雪" },
+    { t: "2026-12-18T10:44Z", kind: "msg", icon: "🥑", page: "留言箱", sn: "今天在图书馆坐了一下午，窗外一直在下雪", full: "今天在图书馆坐了一下午，窗外一直在下雪\n回来的路上踩到一大块冰，差点摔倒。\n晚饭煮了番茄面，还挺好吃的。" },
     { t: "2026-12-18T09:15Z", kind: "edit", icon: "📚", page: "书屋 · 海边的卡夫卡", sn: "读到第十二章了" },
     { t: "2026-12-17T10:11Z", kind: "msg", icon: "🥑", page: "留言箱", sn: "超市的薯片打折，买了一大袋" },
     { t: "2026-12-17T08:30Z", kind: "cmt", icon: "🎬", page: "电影院 · 乒乓", sn: "第五集好燃！！你看到哪了" },
@@ -98,14 +103,9 @@ function ago(d) {
   if (m < 1) return "刚刚"; if (m < 60) return m + " 分钟前"; if (m < 60*6) return Math.round(m/60) + " 小时前";
   return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
 }
-// 点开时：默认让 Notion 在主页右边侧屏打开那一页（?p=页面&pm=s）；?open=tab 改回新标签页
-const HOME = Q.get("home") || "3c0692454acf80e682e0d5ec896b1a43";
-const PEEK = Q.get("open") !== "tab";
-function link(url) {
-  const m = String(url || "").replace(/-/g, "").match(/([0-9a-f]{32})(?:[?#].*)?$/i);
-  if (!PEEK || !m) return url || "#";
-  return `https://www.notion.so/${HOME}?p=${m[1]}&pm=s`;
-}
+// 点一条：在框里就地展开完整内容，「在 Notion 打开」才跳新标签页；?open=tab 改成直接新标签页打开
+const DIRECT = Q.get("open") === "tab";
+let openKey = "";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
 
 function render() {
@@ -125,14 +125,24 @@ function render() {
     const d = new Date(x.t), lb = dayLabel(d);
     if (lb !== last) { html += `<div class="day">${lb}</div>`; last = lb; }
     const [kn, kc] = KIND[x.kind] || KIND.edit;
-    html += `<a class="it ${!mine && x.t > seen ? "unseen" : ""}" href="${esc(link(x.url))}" target="${PEEK ? "_top" : "_blank"}" rel="noopener">
-      <div class="ic">${esc(x.icon)}</div>
+    const key = x.t + "|" + x.page + "|" + x.kind, op = key === openKey;
+    const cls = `it ${!mine && x.t > seen ? "unseen" : ""} ${op ? "open" : ""}`;
+    const inner = `<div class="ic">${esc(x.icon)}</div>
       <div class="tx"><div class="t1"><span class="pg">${esc(x.page)}</span><span class="kind ${kc}">${kn}</span><span class="tm">${ago(d)}</span></div>
-      <div class="sn">${esc(x.sn)}</div></div></a>`;
+      <div class="sn">${esc(op ? (x.full || x.sn) : x.sn)}</div>
+      ${op ? `<a class="go" href="${esc(x.url || "#")}" target="_blank" rel="noopener">在 Notion 打开 ↗</a>` : ""}</div>`;
+    html += DIRECT ? `<a class="${cls}" href="${esc(x.url || "#")}" target="_blank" rel="noopener">${inner}</a>`
+                   : `<div class="${cls}" data-k="${esc(key)}">${inner}</div>`;
   }
   $("list").innerHTML = html || `<div class="empty">这两周还没有新动静</div>`;
   $("foot").textContent = UPDATED ? "更新于 " + ago(new Date(UPDATED)) : "";
 }
+$("list").onclick = e => {
+  if (e.target.closest("a.go")) return;
+  const it = e.target.closest(".it[data-k]"); if (!it) return;
+  if (getSelection().toString()) return;  // 在选文字就别收起
+  openKey = openKey === it.dataset.k ? "" : it.dataset.k; render();
+};
 $("tabs").onclick = e => { const n = e.target.dataset.n; if (n) { view = n; render(); } };
 $("all").onclick = () => {
   const top = (DATA[view] || []).reduce((m, x) => x.t > m ? x.t : m, "");
