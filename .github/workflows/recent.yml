@@ -2,7 +2,10 @@ name: 最近更新 · 读 Notion
 
 on:
   schedule:
-    - cron: "47 * * * *"   # 每小时一次（GitHub 实际常常会晚一些）
+    - cron: "*/20 * * * *"   # 想每 20 分钟一次，但 GitHub 的定时任务实际常常几小时才跑一次
+  workflow_run:              # 所以小盆栽、心情、每日一题跑完时也顺便跑一次，更新得勤一点
+    workflows: ["小盆栽 · 数留言", "心情打卡 · 存档", "每日一题 · 建好当天那一行"]
+    types: [completed]
   workflow_dispatch:        # 也可以在 Actions 页面手动点 Run workflow
 
 permissions:
