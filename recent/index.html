@@ -98,6 +98,14 @@ function ago(d) {
   if (m < 1) return "刚刚"; if (m < 60) return m + " 分钟前"; if (m < 60*6) return Math.round(m/60) + " 小时前";
   return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
 }
+// 点开时：默认让 Notion 在主页右边侧屏打开那一页（?p=页面&pm=s）；?open=tab 改回新标签页
+const HOME = Q.get("home") || "3c0692454acf80e682e0d5ec896b1a43";
+const PEEK = Q.get("open") !== "tab";
+function link(url) {
+  const m = String(url || "").replace(/-/g, "").match(/([0-9a-f]{32})(?:[?#].*)?$/i);
+  if (!PEEK || !m) return url || "#";
+  return `https://www.notion.so/${HOME}?p=${m[1]}&pm=s`;
+}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
 
 function render() {
@@ -117,7 +125,7 @@ function render() {
     const d = new Date(x.t), lb = dayLabel(d);
     if (lb !== last) { html += `<div class="day">${lb}</div>`; last = lb; }
     const [kn, kc] = KIND[x.kind] || KIND.edit;
-    html += `<a class="it ${!mine && x.t > seen ? "unseen" : ""}" href="${esc(x.url || "#")}" target="_blank" rel="noopener">
+    html += `<a class="it ${!mine && x.t > seen ? "unseen" : ""}" href="${esc(link(x.url))}" target="${PEEK ? "_top" : "_blank"}" rel="noopener">
       <div class="ic">${esc(x.icon)}</div>
       <div class="tx"><div class="t1"><span class="pg">${esc(x.page)}</span><span class="kind ${kc}">${kn}</span><span class="tm">${ago(d)}</span></div>
       <div class="sn">${esc(x.sn)}</div></div></a>`;
