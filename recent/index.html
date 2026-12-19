@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>最近更新</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; }
+  body { font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", SimSun, Georgia, serif;
+    color: #6f6a64; font-size: 14px; -webkit-tap-highlight-color: transparent; }
+  button { font: inherit; color: inherit; }
+  #wrap { max-width: 560px; margin: 0 auto; padding: 10px 12px 14px; box-sizing: border-box; height: 100%; display: flex; flex-direction: column; }
+  #head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  #tabs { display: flex; gap: 4px; }
+  #tabs button { border: 1px solid #e6dfd6; background: rgba(255,255,255,.7); border-radius: 999px; padding: 3px 12px; cursor: pointer; letter-spacing: .08em; font-size: 13px; color: #9a958e; }
+  #tabs button.on { background: #fff0f4; border-color: #f5c2d1; color: #c2416b; }
+  #sum { font-size: 12px; color: #b5afa7; letter-spacing: .06em; }
+  #sum b { color: #c2416b; font-weight: normal; }
+  #all { margin-left: auto; border: 0; background: none; cursor: pointer; font-size: 12px; color: #b5afa7; letter-spacing: .06em; }
+  #all:hover { color: #c2416b; }
+  #list { overflow-y: auto; flex: 1; scrollbar-width: thin; }
+  .day { font-size: 11px; letter-spacing: .2em; color: #b5afa7; margin: 10px 0 4px 2px; }
+  a.it { display: flex; gap: 10px; align-items: flex-start; padding: 7px 8px 7px 14px; border-radius: 10px; text-decoration: none; color: inherit; position: relative; }
+  a.it:hover { background: rgba(150,140,130,.07); }
+  .ic { width: 28px; height: 28px; flex: none; border-radius: 8px; background: rgba(150,140,130,.09); display: flex; align-items: center; justify-content: center; font-size: 15px; }
+  .tx { flex: 1; min-width: 0; }
+  .t1 { display: flex; gap: 6px; align-items: baseline; }
+  .pg { color: #4f4a45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 11px; padding: 0 6px; border-radius: 999px; white-space: nowrap; flex: none; }
+  .k-msg { background: #fff0f4; color: #c2416b; }
+  .k-edit { background: #eef4ec; color: #5d8a55; }
+  .k-new { background: #f3eefa; color: #7c5ea8; }
+  .k-cmt { background: #fdf3e4; color: #b07a2c; }
+  .tm { margin-left: auto; font-size: 11px; color: #c0bab2; white-space: nowrap; flex: none; padding-left: 6px; }
+  .sn { font-size: 13px; color: #8a8680; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .it.unseen::before { content: ""; position: absolute; left: 4px; top: 18px; width: 6px; height: 6px; border-radius: 50%; background: #e0597f; }
+  #gate { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(255,255,255,.92); letter-spacing: .08em; }
+  #gate.on { display: flex; }
+  #gate input { font: inherit; border: 1px solid #e6dfd6; border-radius: 999px; padding: 5px 14px; width: 11em; text-align: center; outline: none; color: #4f4a45; }
+  #gate input:focus { border-color: #f5c2d1; }
+  #gate .row { display: flex; gap: 6px; }
+  #gate button { border: 1px solid #e6dfd6; background: #fff; border-radius: 999px; padding: 4px 14px; cursor: pointer; }
+  #gate button:hover { color: #c2416b; border-color: #f5c2d1; }
+  #gate .err { color: #c2416b; font-size: 12px; height: 1em; }
+  #foot { font-size: 11px; color: #cfc8bf; text-align: center; margin-top: 6px; letter-spacing: .06em; }
+  .empty { text-align: center; color: #c0bab2; margin-top: 30px; letter-spacing: .1em; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="head">
+    <div id="tabs"></div>
+    <div id="sum"></div>
+    <button id="all">全部看过 ✓</button>
+  </div>
+  <div id="list"></div>
+  <div id="foot"></div>
+</div>
+<div id="gate"></div>
+<script>
+const Q = new URLSearchParams(location.search);
+const NAMES = ["鑫语", "筑文"];
+const $ = id => document.getElementById(id);
+const CODE = { zhuwen: "筑文", xinyu: "鑫语" };  // 和计时器、心情打卡共用「我是谁」
+let me = CODE[Q.get("who") || localStorage.getItem("together-who")] || Q.get("who");
+let view = "鑫语";
+const NOW = () => Q.get("now") ? new Date(Q.get("now")) : new Date();
+let DATA = null, UPDATED = "";
+
+// ?demo=1 只用来看样子，内容是编的
+const DEMO = {
+  "鑫语": [
+    { t: "2026-12-18T10:44Z", kind: "msg", icon: "🥑", page: "留言箱", sn: "今天在图书馆坐了一下午，窗外一直在下雪" },
+    { t: "2026-12-18T09:15Z", kind: "edit", icon: "📚", page: "书屋 · 海边的卡夫卡", sn: "读到第十二章了" },
+    { t: "2026-12-17T10:11Z", kind: "msg", icon: "🥑", page: "留言箱", sn: "超市的薯片打折，买了一大袋" },
+    { t: "2026-12-17T08:30Z", kind: "cmt", icon: "🎬", page: "电影院 · 乒乓", sn: "第五集好燃！！你看到哪了" },
+    { t: "2026-12-16T22:05Z", kind: "new", icon: "🗺️", page: "地图 · 动物园", sn: "新建了一条" },
+  ],
+  "筑文": [
+    { t: "2026-12-19T02:58Z", kind: "msg", icon: "🥑", page: "留言箱", sn: "考完最后一门啦" },
+    { t: "2026-12-16T23:34Z", kind: "edit", icon: "🌏", page: "追忆似水年华", sn: "加了一块：心情" },
+  ],
+};
+
+const seenKey = w => "recent-seen-" + me + "-" + w;
+const KIND = { msg: ["新留言", "k-msg"], edit: ["改了", "k-edit"], new: ["新建", "k-new"], cmt: ["评论", "k-cmt"], reply: ["回复", "k-msg"], add: ["补充", "k-edit"] };
+const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
+function dayLabel(d) {
+  const a = new Date(d); a.setHours(0,0,0,0);
+  const b = NOW(); b.setHours(0,0,0,0);
+  const n = Math.round((b - a) / 864e5);
+  if (n === 0) return "今天"; if (n === 1) return "昨天"; if (n === 2) return "前天";
+  return `${a.getMonth()+1} 月 ${a.getDate()} 日 · 周${WEEK[a.getDay()]}`;
+}
+function ago(d) {
+  const m = Math.round((NOW() - d) / 6e4);
+  if (m < 1) return "刚刚"; if (m < 60) return m + " 分钟前"; if (m < 60*6) return Math.round(m/60) + " 小时前";
+  return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+
+function render() {
+  const items = (DATA[view] || []).slice().sort((a, b) => b.t < a.t ? -1 : 1);
+  const mine = view === me;
+  let seen = localStorage.getItem(seenKey(view));
+  if (seen === null && !mine) { // 第一次打开：之前的都当看过，只标以后的新动静
+    seen = items[0] ? items[0].t : ""; localStorage.setItem(seenKey(view), seen);
+  }
+  const fresh = mine ? 0 : items.filter(x => x.t > seen).length;
+  $("tabs").innerHTML = NAMES.map(n =>
+    `<button class="${n === view ? "on" : ""}" data-n="${n}">${n === me ? "我的" : n + " 的"}</button>`).join("");
+  $("sum").innerHTML = mine ? "" : (fresh ? `<b>${fresh}</b> 条你还没看` : "都看过啦");
+  $("all").style.visibility = fresh ? "visible" : "hidden";
+  let html = "", last = "";
+  for (const x of items) {
+    const d = new Date(x.t), lb = dayLabel(d);
+    if (lb !== last) { html += `<div class="day">${lb}</div>`; last = lb; }
+    const [kn, kc] = KIND[x.kind] || KIND.edit;
+    html += `<a class="it ${!mine && x.t > seen ? "unseen" : ""}" href="${esc(x.url || "#")}" target="_blank" rel="noopener">
+      <div class="ic">${esc(x.icon)}</div>
+      <div class="tx"><div class="t1"><span class="pg">${esc(x.page)}</span><span class="kind ${kc}">${kn}</span><span class="tm">${ago(d)}</span></div>
+      <div class="sn">${esc(x.sn)}</div></div></a>`;
+  }
+  $("list").innerHTML = html || `<div class="empty">这两周还没有新动静</div>`;
+  $("foot").textContent = UPDATED ? "更新于 " + ago(new Date(UPDATED)) : "";
+}
+$("tabs").onclick = e => { const n = e.target.dataset.n; if (n) { view = n; render(); } };
+$("all").onclick = () => {
+  const top = (DATA[view] || []).reduce((m, x) => x.t > m ? x.t : m, "");
+  localStorage.setItem(seenKey(view), top); render();
+};
+
+// ---- 解密 ----
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function decrypt(f, pass) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: unb64(f.salt), iterations: f.iter, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(f.iv) }, key, unb64(f.data));
+  return JSON.parse(new TextDecoder().decode(pt)).items;
+}
+
+function gate(html) { $("gate").innerHTML = html; $("gate").classList.add("on"); }
+function askWho() {
+  return new Promise(ok => {
+    gate(`<div>你是谁？</div><div class="row">${NAMES.map(n => `<button data-n="${n}">${n}</button>`).join("")}</div>`);
+    $("gate").onclick = e => { const n = e.target.dataset && e.target.dataset.n; if (n) { $("gate").onclick = null; ok(n); } };
+  });
+}
+function askPass(f, err) {
+  return new Promise(ok => {
+    gate(`<div>输入密码看最近更新</div><input id="pw" type="password" autocomplete="current-password"><div class="row"><button id="go">打开</button></div><div class="err">${err || ""}</div>`);
+    const go = async () => {
+      const p = $("pw").value; if (!p) return;
+      $("go").textContent = "…";
+      try { const d = await decrypt(f, p); localStorage.setItem("recent-pass", p); ok(d); }
+      catch (e) { askPass(f, "密码不对，再试一次").then(ok); }
+    };
+    $("go").onclick = go; $("pw").onkeydown = e => { if (e.key === "Enter") go(); }; $("pw").focus();
+  });
+}
+
+async function load(first) {
+  if (Q.get("demo")) { DATA = DEMO; return; }
+  const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error("还没有数据");
+  const f = await r.json();
+  if (UPDATED === f.updated && DATA) return;
+  const p = localStorage.getItem("recent-pass");
+  let d = null;
+  if (p) { try { d = await decrypt(f, p); } catch (e) { localStorage.removeItem("recent-pass"); } }
+  if (!d) { if (!first) return; d = await askPass(f); }
+  DATA = d; UPDATED = f.updated;
+}
+
+(async () => {
+  try {
+    if (!NAMES.includes(me)) { me = await askWho(); localStorage.setItem("together-who", me === "筑文" ? "zhuwen" : "xinyu"); }
+    view = NAMES.find(n => n !== me);
+    await load(true);
+    $("gate").classList.remove("on");
+    render();
+    setInterval(async () => { try { await load(false); render(); } catch (e) {} }, 10 * 60 * 1000);
+  } catch (e) {
+    gate(`<div class="err" style="height:auto">${esc(e.message)}，等一会儿再来看看</div>`);
+  }
+})();
+</script>
+</body>
+</html>
