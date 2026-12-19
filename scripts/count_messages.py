@@ -26,9 +26,9 @@ def post(url, body, version):
 
 
 def count(url, version):
-    """返回：总数、每人条数、最近一条的时间、每天（北京时间）谁写了留言。"""
+    """返回：总数、每人条数、最近一条的时间、每人每条留言的时间。"""
     total, by, cursor = 0, {}, None
-    last, days = "", {}
+    last, times = "", {}
     while True:
         body = {"page_size": 100}
         if cursor: body["start_cursor"] = cursor
@@ -40,31 +40,30 @@ def count(url, version):
             t = page.get("created_time") or ""
             if t > last: last = t
             if who and t:
-                day = datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(BJ).strftime("%Y-%m-%d")
-                days.setdefault(day, set()).add(who)
-        if not d.get("has_more"): return total, by, last, days
+                times.setdefault(who, []).append(t[:16] + "Z")
+        if not d.get("has_more"): return total, by, last, times
         cursor = d["next_cursor"]
 
 
 try:
-    total, by, last, days = count(f"https://api.notion.com/v1/data_sources/{DS}/query", "2025-09-03")
+    total, by, last, times = count(f"https://api.notion.com/v1/data_sources/{DS}/query", "2025-09-03")
 except urllib.error.HTTPError as e:
     print("新版接口失败：", e.code, e.read()[:300].decode(errors="replace"))
     print("如果是 404：请确认在 Notion 里把留言箱「连接」给了这个集成。")
     # 旧版接口兜底：用数据库 ID
-    total, by, last, days = count(f"https://api.notion.com/v1/databases/{DB}/query", "2022-06-28")
+    total, by, last, times = count(f"https://api.notion.com/v1/databases/{DB}/query", "2022-06-28")
 
 old = {}
 try:
     with open(OUT, encoding="utf-8") as f: old = json.load(f)
 except Exception: pass
 
-# 只留最近 40 天，用来算「连续几天两个人都留言」
-cut = (datetime.now(BJ) - timedelta(days=40)).strftime("%Y-%m-%d")
-days = {k: sorted(v) for k, v in sorted(days.items()) if k >= cut}
+# 只留最近 40 天每个人的留言时间（到分钟），用来算「两个人是不是都连续在留言」
+cut = (datetime.now(timezone.utc) - timedelta(days=40)).strftime("%Y-%m-%dT%H:%MZ")
+times = {k: sorted(x for x in v if x >= cut) for k, v in sorted(times.items())}
 last = last[:19] + "Z" if last else ""
 
-data = {"total": total, "by": by, "last": last, "days": days}
+data = {"total": total, "by": by, "last": last, "times": times}
 if all(old.get(k) == v for k, v in data.items()):
     print(f"没有变化：{total} 条"); sys.exit(0)
 
