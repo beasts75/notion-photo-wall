@@ -363,21 +363,22 @@ function drawWeather(kind, box) {
 // ================= 小访客：纪念日、或两个人连续几天都留言 =================
 const START = '2026-05-04';  // 在一起的日子（北京时间），和「在一起」计时器一致
 const bjDate = (t, off) => new Date(t + 8 * 36e5 + (off || 0) * 864e5).toISOString().slice(0, 10);
-// 「连续」不按日历天算（两人有时差）：同一个人前后两条留言隔得不超过 24 小时就算连上。
-// 连上的这一串里，每隔 12 小时以上的一条算「一天」；最后一条离现在超过 30 小时就算断了
-// （多给 6 小时，是因为留言要过几个小时才会同步过来）。两个人各算各的，取少的那个。
+// 「连续」是两个人接力算的：不管谁写，前后两条留言隔得不超过 GAP 小时就算连上
+// （两人有时差，所以不按日历天）。连上的这一串里，每隔 12 小时以上的一条算「一天」；
+// 最后一条离现在超过 GAP+6 小时就算断了（多给 6 小时，是因为留言要过几个小时才会同步过来）。
+const GAP = 36;
 function chainOf(list) {
   const t = (list || []).map(Date.parse).filter(x => x).sort((a, b) => a - b);
-  if (!t.length || Date.now() - t[t.length - 1] > 30 * 36e5) return 0;
+  if (!t.length || Date.now() - t[t.length - 1] > (GAP + 6) * 36e5) return 0;
   let i = t.length - 1;
-  while (i > 0 && t[i] - t[i - 1] <= 24 * 36e5) i--;
+  while (i > 0 && t[i] - t[i - 1] <= GAP * 36e5) i--;
   let n = 1, ref = t[i];
   for (let k = i + 1; k < t.length; k++) if (t[k] - ref >= 12 * 36e5) { n++; ref = t[k]; }
   return n;
 }
 function streakOf(times) {
   if (!times) return 0;
-  return Math.min(chainOf(times['筑文']), chainOf(times['鑫语']));
+  return chainOf([].concat(...Object.values(times)));
 }
 function visitorsOf(times) {
   const today = bjDate(Date.now());
@@ -387,8 +388,8 @@ function visitorsOf(times) {
   else if (since > 0 && since % 100 === 0) v.bird = v.butterfly = `在一起第 ${since} 天`;
   else if (since > 0 && today.slice(8) === START.slice(8)) v.butterfly = '又一个月纪念日';
   const s = streakOf(times);
-  if (s >= 3 && !v.butterfly) v.butterfly = `两个人已经连续 ${s} 天都在留言了`;
-  if (s >= 7 && !v.bird) v.bird = `两个人已经连续 ${s} 天都在留言了`;
+  if (s >= 3 && !v.butterfly) v.butterfly = `你们已经接力留言 ${s} 天了`;
+  if (s >= 7 && !v.bird) v.bird = `你们已经接力留言 ${s} 天了`;
   return v;
 }
 
