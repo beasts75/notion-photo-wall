@@ -1,0 +1,35 @@
+name: 最近更新 · 读 Notion
+
+on:
+  schedule:
+    - cron: "47 * * * *"   # 每小时一次（GitHub 实际常常会晚一些）
+  workflow_dispatch:        # 也可以在 Actions 页面手动点 Run workflow
+
+permissions:
+  contents: write
+
+concurrency:
+  group: recent
+  cancel-in-progress: false
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet cryptography
+      - name: 看看两个人最近在 Notion 里写了什么（加密保存）
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          RECENT_PASSWORD: ${{ secrets.RECENT_PASSWORD }}
+        run: python3 scripts/recent_updates.py
+      - name: 有变化就保存
+        run: |
+          git add -N recent/data.json 2>/dev/null || true
+          if git diff --quiet -- recent/data.json; then echo "没有变化"; exit 0; fi
+          git config user.name "recent-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add recent/data.json
+          git commit -m "最近更新：刷新"
+          git pull --rebase
+          git push

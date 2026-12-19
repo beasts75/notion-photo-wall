@@ -61,3 +61,17 @@
 - 默认打开格子图：`?view=grid`
 - 数据：每人每天一个数字，存在免注册的计数服务 abacus.jasoncameron.dev（和「想你」按钮同一个）；GitHub 每 6 小时把最近两周的心情抄进 `mood/data.json` 永久保存。只存数字，不存文字；知道网址的人能看到心情颜色。
 - 想马上存档：仓库 Actions → 心情打卡 · 存档 → Run workflow
+
+## 最近更新（recent/）
+
+链接：`https://beasts75.github.io/notion-photo-wall/recent/?v=1`
+
+列出对方最近两周在 Notion 里新写的留言、改过的段落、新建的条目和评论，没看过的有小红点，点「全部看过」就消掉。也能切到「我的」看自己写了什么。
+
+- GitHub 大约每小时用 `scripts/recent_updates.py` 读一次 Notion，把结果**加密**后存到 `recent/data.json`。没有密码的人只能看到一堆乱码。
+- 需要两个 Secret：`NOTION_TOKEN`（和小盆栽同一个）和 `RECENT_PASSWORD`（网页上要输入的密码）。
+- Notion 集成要连接到主页「追忆似水年华」，才看得到所有子页面；要显示评论，集成还要打开「Read comments」权限。
+- 每台设备第一次打开要输一次密码，之后会记住。红点记在各自设备上。
+- 只勾「已读 / 已回复」不算动静。
+- 看样子（假数据）：`?demo=1`
+- 想马上更新：仓库 Actions → 最近更新 · 读 Notion → Run workflow
