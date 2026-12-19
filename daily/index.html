@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>每日一题</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", SimSun, Georgia, serif;
+    color: #8a8680; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+    font-size: max(12px, min(1.6vw, 4.6vh)); }
+  button, a { font: inherit; color: inherit; }
+  #wrap { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 1.1em; padding: 2.2em 1.2em 2.4em; box-sizing: border-box; text-align: center; }
+  #top { position: fixed; left: 10px; top: 7px; font-size: .82em; letter-spacing: .14em; color: #b5afa7; }
+  #q { font-size: 1.55em; letter-spacing: .1em; color: #6f6a64; line-height: 1.45; max-width: 26em; }
+  #opts { display: flex; flex-wrap: wrap; justify-content: center; gap: .5em .55em; max-width: 34em; }
+  #opts button { border: 1px solid #e6dfd6; background: rgba(255,255,255,.7); border-radius: 999px; padding: .32em 1em;
+    cursor: pointer; letter-spacing: .06em; transition: background .15s, border-color .15s, color .15s, transform .15s; }
+  #opts button:hover { border-color: #f5c2d1; color: #c2416b; }
+  #opts button.sel { background: #fff0f4; border-color: #f0a9bf; color: #c2416b; }
+  #opts button.cus { border-style: dashed; }
+  #opts button.pop { transform: scale(1.08); }
+  #res { display: flex; gap: 2.2em; justify-content: center; flex-wrap: wrap; }
+  .r { display: flex; flex-direction: column; align-items: center; gap: .3em; min-width: 7em; }
+  .r .who { font-size: .82em; letter-spacing: .16em; color: #b5afa7; cursor: default; }
+  .r .ans { font-size: 1.05em; letter-spacing: .06em; color: #6f6a64; min-height: 1.4em; }
+  .r .ans.wait { color: #c9c2b9; font-size: .88em; }
+  #same { height: 1.2em; font-size: .85em; letter-spacing: .12em; color: #c2416b; opacity: 0; transition: opacity .4s; }
+  #same.on { opacity: 1; }
+  #write { position: fixed; left: 10px; bottom: 7px; font-size: .85em; letter-spacing: .12em; color: #b5afa7; text-decoration: none;
+    border: 1px solid #e6dfd6; background: rgba(255,255,255,.75); border-radius: 999px; padding: .22em .85em; display: none; }
+  #write:hover { color: #c2416b; border-color: #f5c2d1; }
+  #pick { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; gap: .6em;
+    background: rgba(255,255,255,.88); font-size: 1.1em; }
+  #pick button { border: 1px solid #e6dfd6; background: #fff; border-radius: 999px; padding: .3em 1.1em; cursor: pointer; }
+  #toast { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 41; background: #fff0f4; color: #c2416b;
+    border-radius: 999px; padding: .3em 1em; font-size: .85em; opacity: 0; transition: opacity .4s; pointer-events: none; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="top"></div>
+<div id="wrap">
+  <div id="q"></div>
+  <div id="opts"></div>
+  <div id="res"></div>
+  <div id="same">一样 ♥</div>
+</div>
+<a id="write" target="_blank" rel="noopener">写几句 ›</a>
+<div id="pick">你是谁？<button data-w="zhuwen">筑文</button><button data-w="xinyu">鑫语</button></div>
+<div id="toast"></div>
+
+<script>
+// 每日一题：每天一道选择题，两人各选一个；自己选完才能看到对方选了什么。
+// 网址参数（可选）：?who=zhuwen|xinyu   ?date=2026-12-25 预览某一天的题（不会记录）
+//
+// 题库在 questions.json：order 是打乱后的出题顺序，从 start 那天开始一天一题，出完一轮从头再来。
+// 选择存在免注册的计数服务 abacus（和心情打卡同一个），每人每天一个计数，只存数字：
+//   计数减 1 再除以（选项数 + 1）的余数 = 选了第几个，最后一个是「自定义」。
+// 「写几句」链接到 Notion「每日一题」表里当天那一行（GitHub 每天自动建好，网址在 pages.json），两人在那里评论。
+const API = 'https://abacus.jasoncameron.dev', NS = 'zwxy-daily-h3v8p5';
+const WHO = ['zhuwen', 'xinyu'], NAME = { zhuwen: '筑文', xinyu: '鑫语' };
+const q = new URLSearchParams(location.search);
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', year: 'numeric', month: 'numeric', day: 'numeric' });
+function bjToday() { const p = Object.fromEntries(fmt.formatToParts(new Date()).map(x => [x.type, +x.value])); return [p.year, p.month, p.day]; }
+const preview = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date').split('-').map(Number) : null;
+
+let bank, day, key, Q, N;           // N = 选项数 + 1（含自定义）
+const pick = { zhuwen: -1, xinyu: -1 };
+let me = q.get('who') || localStorage.getItem('together-who');
+if (!WHO.includes(me)) me = null;
+
+function say(t) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(say.t); say.t = setTimeout(() => el.style.opacity = 0, 2600); }
+const choiceOf = v => v > 0 ? (v - 1) % N : -1;
+const label = i => i < 0 ? '' : i < N - 1 ? Q.opts[i] : '自定义 ✎';
+
+async function getVal(w) {
+  const r = await fetch(`${API}/get/${NS}/q-${key}-${w}?t=${Date.now()}`);
+  if (r.status === 404) return 0;
+  if (!r.ok) throw new Error(r.status);
+  return (await r.json()).value;
+}
+
+function setup() {
+  const [y, m, d] = day;
+  const idx = Math.round((Date.UTC(y, m - 1, d) - Date.parse(bank.start + 'T00:00:00Z')) / 864e5);
+  const n = bank.order.length;
+  Q = bank.questions[bank.order[((idx % n) + n) % n]];
+  N = Q.opts.length + 1;
+  key = '' + y + pad(m) + pad(d);
+  $('top').textContent = `${m}月${d}日 · ${Q.cat}`;
+  $('q').textContent = Q.q;
+  const box = $('opts'); box.innerHTML = '';
+  [...Q.opts, '自定义'].forEach((t, i) => {
+    const b = document.createElement('button'); b.textContent = t;
+    if (i === N - 1) { b.className = 'cus'; b.title = '选了自定义，就在「写几句」里写下你的答案'; }
+    b.onclick = () => choose(i); box.appendChild(b);
+  });
+  const res = $('res'); res.innerHTML = '';
+  for (const w of WHO) {
+    const r = document.createElement('div'); r.className = 'r'; r.id = 'r-' + w;
+    r.innerHTML = '<div class="who"></div><div class="ans"></div>';
+    r.querySelector('.who').textContent = NAME[w];
+    r.querySelector('.who').addEventListener('contextmenu', e => { e.preventDefault(); $('pick').style.display = 'flex'; });
+    res.appendChild(r);
+  }
+}
+
+function render() {
+  const mine = me ? pick[me] : -1;
+  $('opts').querySelectorAll('button').forEach((b, i) => b.classList.toggle('sel', i === mine));
+  for (const w of WHO) {
+    const a = $('r-' + w).querySelector('.ans'), i = pick[w];
+    let t, wait = false;
+    if (w === me || mine >= 0) { t = i >= 0 ? label(i) : (w === me ? '选一个吧' : '还没选'); wait = i < 0; }
+    else { t = i >= 0 ? '选好了，你选完就能看到' : '还没选'; wait = true; }
+    a.textContent = t; a.classList.toggle('wait', wait);
+  }
+  $('same').classList.toggle('on', pick.zhuwen >= 0 && pick.zhuwen === pick.xinyu && pick.zhuwen < N - 1 && mine >= 0);
+}
+
+let busy = false;
+async function choose(i) {
+  if (!me) { $('pick').style.display = 'flex'; pendingChoice = i; return; }
+  if (preview) { say('这是预览，不会记录'); return; }
+  if (busy) return; busy = true;
+  const before = pick[me];
+  pick[me] = i; render();
+  const b = $('opts').children[i]; b.classList.add('pop'); setTimeout(() => b.classList.remove('pop'), 180);
+  try {
+    const v = await getVal(me), cur = choiceOf(v);
+    let hits = cur < 0 ? i + 1 : (i - cur + N) % N, last = v;
+    while (hits-- > 0) {
+      const r = await fetch(`${API}/hit/${NS}/q-${key}-${me}`);
+      if (!r.ok) throw new Error(r.status);
+      last = (await r.json()).value;
+    }
+    pick[me] = choiceOf(last); render();
+    if (i === N - 1) say('在「写几句」里写下你的答案吧');
+  } catch (e) {
+    pick[me] = before; render(); say('网络不太好，没记上，再点一次试试');
+  }
+  busy = false;
+}
+
+let pendingChoice = -1;
+$('pick').querySelectorAll('button').forEach(b => b.onclick = () => {
+  $('pick').style.display = 'none'; me = b.dataset.w; localStorage.setItem('together-who', me); render();
+  if (pendingChoice >= 0) { const i = pendingChoice; pendingChoice = -1; choose(i); }
+});
+
+async function refresh() {
+  if (busy || preview) return;
+  const t = bjToday();
+  if (t.join() !== day.join()) { day = t; for (const w of WHO) pick[w] = -1; setup(); loadLink(); }
+  await Promise.all(WHO.map(async w => { try { pick[w] = choiceOf(await getVal(w)); } catch (e) {} }));
+  render();
+}
+
+async function loadLink() {
+  const a = $('write');
+  try {
+    const r = await fetch('pages.json?t=' + Date.now()); const j = await r.json();
+    const u = j[`${day[0]}-${pad(day[1])}-${pad(day[2])}`];
+    if (u) { a.href = u; a.style.display = 'block'; } else a.style.display = 'none';
+  } catch (e) { a.style.display = 'none'; }
+}
+
+(async () => {
+  bank = await (await fetch('questions.json?t=' + Date.now())).json();
+  day = preview || bjToday();
+  setup(); render(); loadLink();
+  await refresh();
+  setInterval(refresh, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+})();
+</script>
+</body>
+</html>
