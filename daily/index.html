@@ -97,12 +97,34 @@ function say(t) { const el = $('toast'); el.textContent = t; el.style.opacity = 
 const choiceOf = v => v > 0 ? (v - 1) % N : -1;
 const label = i => i < 0 ? '' : i < N - 1 ? Q.opts[i] : '自定义 ✎';
 
+// 计数服务偶尔会失败或限流（每个网络 10 秒最多 30 次请求，超了回 429），所以读失败要等一下再试，
+// 不能当成「没选」。get 可以放心重试；hit 只在 429（服务没有计数）时重试，别的失败交给 choose 重新读一遍再补。
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function api(path, onlyLimit) {
+  for (let a = 0; ; a++) {
+    let r = null;
+    try { r = await fetch(API + path); } catch (e) { if (onlyLimit || a >= 3) throw e; }
+    if (r && (r.ok || r.status === 404)) return r;
+    if (a >= 3 || (onlyLimit && r && r.status !== 429)) throw new Error(r ? r.status : 'net');
+    await sleep(1200 * 2 ** a + Math.random() * 500);
+  }
+}
 async function getVal(w) {
-  const r = await fetch(`${API}/get/${NS}/q-${key}-${w}?t=${Date.now()}`);
+  const r = await api(`/get/${NS}/q-${key}-${w}?t=${Date.now()}`);
   if (r.status === 404) return 0;
-  if (!r.ok) throw new Error(r.status);
   return (await r.json()).value;
 }
+
+// 本机记住今天读到的选择：刷新时先显示这个，网络慢或失败也不会变空白
+const CACHE = 'daily-cache';
+function loadCache() {
+  try { const c = JSON.parse(localStorage.getItem(CACHE) || '{}');
+    if (c.key === key && c.n === N) for (const w of WHO) if (c[w] >= 0) pick[w] = c[w]; } catch (e) {}
+}
+function saveCache() {
+  try { localStorage.setItem(CACHE, JSON.stringify({ key, n: N, zhuwen: pick.zhuwen, xinyu: pick.xinyu })); } catch (e) {}
+}
+let gen = 0;   // 每次自己选 +1；在这之前发出的旧读取结果作废，免得把刚选的盖回去
 
 function setup() {
   const [y, m, d] = day;
@@ -146,24 +168,30 @@ let busy = false;
 async function choose(i) {
   if (!me) { $('pick').style.display = 'flex'; pendingChoice = i; return; }
   if (preview) { say('这是预览，不会记录'); return; }
-  if (busy) return; busy = true;
-  const before = pick[me];
-  pick[me] = i; render();
+  if (busy) return; busy = true; gen++;
+  const before = pick[me], w = me;
+  pick[w] = i; render();
   const b = $('opts').children[i]; b.classList.add('pop'); setTimeout(() => b.classList.remove('pop'), 180);
-  try {
-    const v = await getVal(me), cur = choiceOf(v);
-    let hits = cur < 0 ? i + 1 : (i - cur + N) % N, last = v;
-    while (hits-- > 0) {
-      const r = await fetch(`${API}/hit/${NS}/q-${key}-${me}`);
-      if (!r.ok) throw new Error(r.status);
-      last = (await r.json()).value;
-    }
-    pick[me] = choiceOf(last); render();
-    if (i === N - 1) say('在「写几句」里写下你的答案吧');
-  } catch (e) {
-    pick[me] = before; render(); say('网络不太好，没记上，再点一次试试');
+  let got = -1;
+  // 读当前值 → 补点到目标；中途失败就重新读一遍再补，最多 3 轮，保证最后存的就是选的那个
+  for (let round = 0; round < 3 && got !== i; round++) {
+    try {
+      const v = await getVal(w); got = choiceOf(v);
+      let hits = got < 0 ? i + 1 : (i - got + N) % N;
+      while (hits-- > 0) {
+        const r = await api(`/hit/${NS}/q-${key}-${w}`, true);
+        got = choiceOf((await r.json()).value);
+      }
+    } catch (e) {}
   }
-  busy = false;
+  if (got === i) {
+    pick[w] = i; saveCache(); render();
+    if (i === N - 1) say('在「写几句」里写下你的答案吧');
+  } else {
+    // 没记上：显示服务器上真实的值（读不到就退回原来的）
+    pick[w] = got >= 0 ? got : before; render(); say('网络不太好，没记上，再点一次试试');
+  }
+  gen++; busy = false;
 }
 
 let pendingChoice = -1;
@@ -175,9 +203,12 @@ $('pick').querySelectorAll('button').forEach(b => b.onclick = () => {
 async function refresh() {
   if (busy || preview) return;
   const t = bjToday();
-  if (t.join() !== day.join()) { day = t; for (const w of WHO) pick[w] = -1; setup(); loadLink(); }
-  await Promise.all(WHO.map(async w => { try { pick[w] = choiceOf(await getVal(w)); } catch (e) {} }));
-  render();
+  if (t.join() !== day.join()) { day = t; for (const w of WHO) pick[w] = -1; setup(); loadCache(); loadLink(); }
+  const g = gen, k = key;
+  // 读失败就保留现在显示的，不清空
+  await Promise.all(WHO.map(async w => { try { const c = choiceOf(await getVal(w)); if (g === gen && k === key && !busy) pick[w] = c; } catch (e) {} }));
+  if (busy) return;
+  saveCache(); render();
 }
 
 let links = {};
@@ -244,9 +275,10 @@ $('flip').onclick = async () => {
 (async () => {
   bank = await (await fetch('questions.json?t=' + Date.now())).json();
   day = preview || bjToday();
-  setup(); render(); loadLink();
+  setup(); if (!preview) loadCache(); render(); loadLink();
   await refresh();
-  setInterval(refresh, 30000);
+  // 页面看不见时不轮询，省请求，免得被计数服务限流
+  setInterval(() => { if (!document.hidden) refresh(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 })();
 </script>

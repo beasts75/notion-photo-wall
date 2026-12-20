@@ -115,25 +115,51 @@ const moodOf = v => v > 0 ? (v - 1) % K : -1;
 
 function say(t) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(say.t); say.t = setTimeout(() => el.style.opacity = 0, 2600); }
 
+// 计数服务偶尔会失败或限流（每个网络 10 秒最多 30 次请求，超了回 429），所以读失败要等一下再试，
+// 不能当成「没选」。get 可以放心重试；hit 只在 429（服务没有计数）时重试，别的失败交给 choose 重新读一遍再补。
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function api(path, onlyLimit) {
+  for (let a = 0; ; a++) {
+    let r = null;
+    try { r = await fetch(API + path); } catch (e) { if (onlyLimit || a >= 3) throw e; }
+    if (r && (r.ok || r.status === 404)) return r;
+    if (a >= 3 || (onlyLimit && r && r.status !== 429)) throw new Error(r ? r.status : 'net');
+    await sleep(1200 * 2 ** a + Math.random() * 500);
+  }
+}
 async function getVal(who, day) {
-  const r = await fetch(`${API}/get/${NS}/mood-${day}-${who}?t=${Date.now()}`);
+  const r = await api(`/get/${NS}/mood-${day}-${who}?t=${Date.now()}`);
   if (r.status === 404) return 0;
-  if (!r.ok) throw new Error(r.status);
   return (await r.json()).value;
 }
 
+// 本机记住最近读到的心情：刷新时先显示这个，网络慢或失败也不会变空白
+const CACHE = 'mood-cache';
+function loadCache() {
+  try { const c = JSON.parse(localStorage.getItem(CACHE) || '{}'); for (const w of WHO) Object.assign(data[w], c[w] || {}); } catch (e) {}
+}
+function saveCache() {
+  try { const keep = lastDays(3), c = {};
+    for (const w of WHO) { c[w] = {}; for (const d of keep) if (data[w][d] !== undefined) c[w][d] = data[w][d]; }
+    localStorage.setItem(CACHE, JSON.stringify(c)); } catch (e) {}
+}
+let gen = 0;   // 每次自己选心情 +1；在这之前发出的旧读取结果作废，免得把刚选的盖回去
+
 // ===== 数据 =====
 const data = { zhuwen: {}, xinyu: {} };     // { who: { 'YYYYMMDD': moodIndex } }
+loadCache();
 let archiveLoaded = false;
 async function loadArchive() {
   if (archiveLoaded) return;
   try { const r = await fetch('data.json?t=' + Date.now()); if (r.ok) {
-    const j = await r.json(); for (const w of WHO) Object.assign(data[w], j[w] || {}, data[w]); archiveLoaded = true; } } catch (e) {}
+    const j = await r.json(); for (const w of WHO) data[w] = Object.assign({}, j[w] || {}, data[w]); /* 实时/本机的优先，存档只补空 */ archiveLoaded = true; } } catch (e) {}
 }
 async function loadRecent(days) {
+  const g = gen;
   await Promise.all(days.flatMap(d => WHO.map(async w => {
-    try { const m = moodOf(await getVal(w, d)); if (m >= 0) data[w][d] = m; } catch (e) {}
+    try { const m = moodOf(await getVal(w, d)); if (m >= 0 && g === gen) data[w][d] = m; } catch (e) {}
   })));
+  saveCache();
 }
 
 // ===== 我是谁 =====
@@ -174,25 +200,29 @@ let busy = false;
 async function choose(w, i) {
   if (me && me !== w) return;
   if (!me) setMe(w);
-  if (busy) return; busy = true;
+  if (busy) return; busy = true; gen++;
   const k = todayKey(), before = data[w][k];
   data[w][k] = i; renderToday();
   const big = cols[w].querySelector('.big'); big.classList.add('pop'); setTimeout(() => big.classList.remove('pop'), 200);
-  try {
-    const v = await getVal(w, k), cur = moodOf(v);
-    let hits = cur < 0 ? i + 1 : (i - cur + K) % K;
-    let last = v;
-    while (hits-- > 0) {
-      const r = await fetch(`${API}/hit/${NS}/mood-${k}-${w}`);
-      if (!r.ok) throw new Error(r.status);
-      last = (await r.json()).value;
-    }
-    data[w][k] = moodOf(last); renderToday(); renderGrid();
-  } catch (e) {
-    if (before === undefined) delete data[w][k]; else data[w][k] = before;
+  let got = -1;
+  // 读当前值 → 补点到目标；中途失败就重新读一遍再补，最多 3 轮，保证最后存的就是选的那个
+  for (let round = 0; round < 3 && got !== i; round++) {
+    try {
+      const v = await getVal(w, k); got = moodOf(v);
+      let hits = got < 0 ? i + 1 : (i - got + K) % K;
+      while (hits-- > 0) {
+        const r = await api(`/hit/${NS}/mood-${k}-${w}`, true);
+        got = moodOf((await r.json()).value);
+      }
+    } catch (e) {}
+  }
+  if (got === i) { data[w][k] = i; saveCache(); renderToday(); renderGrid(); }
+  else {
+    // 没记上：显示服务器上真实的值（读不到就退回原来的）
+    if (got >= 0) data[w][k] = got; else if (before === undefined) delete data[w][k]; else data[w][k] = before;
     renderToday(); say('网络不太好，没记上，再点一次试试');
   }
-  busy = false;
+  gen++; busy = false;
 }
 
 // ===== 格子图 =====
@@ -268,10 +298,18 @@ async function show(v) {
 }
 $('flip').onclick = () => show(view === 'today' ? 'grid' : 'today');
 
-async function refreshToday() { if (busy) return; await loadRecent([todayKey()]); if (view === 'today') renderToday(); else renderGrid(); }
+async function refreshToday() {
+  if (busy) return;
+  await loadRecent([todayKey()]);
+  if (busy) return;
+  if (view === 'today') renderToday(); else renderGrid();
+}
 show(view);
 refreshToday();
-setInterval(refreshToday, 30000);
+// 自动存档里也有今天的心情（每几小时抄一次），作为兜底
+loadArchive().then(() => { if (!busy) view === 'today' ? renderToday() : renderGrid(); });
+// 页面看不见时不轮询，省请求，免得被计数服务限流
+setInterval(() => { if (!document.hidden) refreshToday(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshToday(); });
 </script>
 </body>
